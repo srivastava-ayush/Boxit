@@ -5,6 +5,8 @@ import {
   useScroll,
   useTransform,
   useSpring,
+  useReducedMotion,
+  type MotionValue,
 } from "framer-motion";
 import { useRef } from "react";
 
@@ -18,8 +20,37 @@ import effect_img_7 from "../../../public/effect_7.jpeg";
 import effect_img_8 from "../../../public/effect_8.jpeg";
 import paperTex from "../../../public/paper-texture.webp";
 
+function ScrollReveal({
+  children,
+  progress,
+  start,
+  end,
+  exit,
+}: {
+  children: string;
+  progress: MotionValue<number>;
+  start: number;
+  end: number;
+  exit?: [number, number];
+}) {
+  const clipPath = useTransform(
+    progress,
+    exit ? [start, end, exit[0], exit[1]] : [start, end],
+    exit
+      ? ["inset(0 100% 0 0)", "inset(0 0% 0 0)", "inset(0 0% 0 0)", "inset(0 0% 0 100%)"]
+      : ["inset(0 100% 0 0)", "inset(0 0% 0 0)"]
+  );
+
+  return (
+    <motion.span style={{ clipPath }} className="inline-block">
+      {children}
+    </motion.span>
+  );
+}
+
 function GallerySection() {
   const galleryRef = useRef<HTMLDivElement>(null);
+  const reducedMotion = useReducedMotion();
 
   /* -------------------------------------------------------
      1. SCROLL
@@ -29,86 +60,16 @@ function GallerySection() {
     offset: ["start end", "end start"],
   });
 
-  /* -------------------------------------------------------
-     2. LIQUID TEXT ENGINE (TEXT ONLY)
-  ------------------------------------------------------- */
-  const liquidScroll = useSpring(scrollYProgress, {
-    stiffness: 35,
-    damping: 22,
-    mass: 1.6,
+  const textScroll = useSpring(scrollYProgress, {
+    stiffness: 65,
+    damping: 28,
+    mass: 0.9,
   });
 
   /* -------------------------------------------------------
      3. SCENE SCALE (ORIGINAL)
   ------------------------------------------------------- */
   const scale = useTransform(scrollYProgress, [0, 0.2], [0.9, 1]);
-  const scaleh1 = useTransform(scrollYProgress, [0, 0.2], [0.9, 1]);
-
-  /* -------------------------------------------------------
-     4. LIQUID TEXT — "TO BE THE"
-  ------------------------------------------------------- */
-  const toBeTheOpacity = useTransform(
-    liquidScroll,
-    [0.15, 0.28, 0.5, 0.62],
-    [0, 1, 1, 0]
-  );
-
-  const toBeTheX = useTransform(
-    liquidScroll,
-    [0.15, 0.28, 0.5, 0.62],
-    ["140%", "0%", "0%", "-140%"]
-  );
-
-  const toBeTheY = useTransform(
-    liquidScroll,
-    [0.15, 0.62],
-    ["10%", "-12%"]
-  );
-
-  const toBeTheScale = useTransform(
-    liquidScroll,
-    [0.15, 0.28, 0.5, 0.62],
-    [0.92, 1.04, 1, 0.94]
-  );
-
-  const toBeTheRotate = useTransform(
-    liquidScroll,
-    [0.15, 0.62],
-    [3, -3]
-  );
-
-  /* -------------------------------------------------------
-     5. LIQUID TEXT — "GREATEST"
-  ------------------------------------------------------- */
-  const greatestOpacity = useTransform(
-    liquidScroll,
-    [0.6, 0.78],
-    [0, 1]
-  );
-
-  const greatestScale = useTransform(
-    liquidScroll,
-    [0.6, 0.85],
-    [1.12, 1]
-  );
-
-  const greatestY = useTransform(
-    liquidScroll,
-    [0.6, 0.85],
-    ["16%", "0%"]
-  );
-
-  const greatestRotate = useTransform(
-    liquidScroll,
-    [0.6, 0.85],
-    [-2, 0]
-  );
-
-  const greatestLetterSpacing = useTransform(
-    liquidScroll,
-    [0.65, 0.95],
-    ["1.2rem", "0rem"]
-  );
 
   /* -------------------------------------------------------
      6. ORIGINAL IMAGE ANIMATION (UNCHANGED)
@@ -182,7 +143,7 @@ function GallerySection() {
     <motion.div
       ref={galleryRef}
       style={{ scale }}
-      className="relative h-[800vh] w-full"
+      className="relative h-[400vh] w-full"
     >
       <motion.div className="sticky -top-12 h-[calc(100vh+48px)] overflow-hidden bg-[#d4d3d3] rounded-t-[3rem] flex items-center justify-center">
 
@@ -193,38 +154,34 @@ function GallerySection() {
 
         {/* TEXT */}
         <div className="absolute inset-0 flex items-center justify-center z-[99] overflow-hidden">
-          <motion.div
-            style={{
-              opacity: toBeTheOpacity,
-              x: toBeTheX,
-              y: toBeTheY,
-              scale: toBeTheScale,
-              rotate: toBeTheRotate,
-            }}
-            className="absolute flex gap-6 will-change-transform"
-          >
-            {["TO", "BE", "THE"].map((word) => (
-              <h1
-                key={word}
-                className="russo font-extrabold text-[5rem] text-white mix-blend-difference"
-              >
-                {word}
-              </h1>
-            ))}
-          </motion.div>
+          {!reducedMotion && (
+            <h2 aria-label="TO BE THE" className="absolute flex gap-2 md:gap-6 russo font-extrabold text-[clamp(2.3rem,8vw,5rem)] text-white mix-blend-difference whitespace-nowrap">
+              {["TO", "BE", "THE"].map((word, index) => (
+                <ScrollReveal
+                  key={word}
+                  progress={textScroll}
+                  start={0.13 + index * 0.04}
+                  end={0.24 + index * 0.04}
+                  exit={[0.47 + index * 0.025, 0.56 + index * 0.025]}
+                >
+                  {word}
+                </ScrollReveal>
+              ))}
+            </h2>
+          )}
 
-          <motion.h1
-            style={{
-              opacity: greatestOpacity,
-              scale: greatestScale,
-              y: greatestY,
-              rotate: greatestRotate,
-              letterSpacing: greatestLetterSpacing,
-            }}
-            className="font-extrabold text-[clamp(3rem,9vw,8rem)] text-red-600 will-change-transform"
-          >
-            GREATEST
-          </motion.h1>
+          <h2 aria-label="GREATEST" className="font-extrabold text-[clamp(3rem,9vw,8rem)] text-red-600 whitespace-nowrap">
+            {reducedMotion ? "GREATEST" : "GREATEST".split("").map((letter, index) => (
+              <ScrollReveal
+                key={index}
+                progress={textScroll}
+                start={0.59 + index * 0.018}
+                end={0.68 + index * 0.018}
+              >
+                {letter}
+              </ScrollReveal>
+            ))}
+          </h2>
         </div>
 
         {/* IMAGES (ORIGINAL BEHAVIOR) */}

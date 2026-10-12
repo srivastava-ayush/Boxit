@@ -1,72 +1,42 @@
 "use client";
 
-import React, { Suspense, useRef, useEffect, useState, memo } from "react";
-import { Canvas, useFrame, useThree } from "@react-three/fiber";
-import { OrbitControls, useGLTF, Html } from "@react-three/drei";
+import { Suspense, useRef, useEffect, useState, memo, type RefObject } from "react";
+import { Canvas, useFrame } from "@react-three/fiber";
+import { useGLTF, Html } from "@react-three/drei";
 import * as THREE from "three";
 import { Link } from "react-router";
 import { motion } from "framer-motion";
 
-// Memoized Model component with optimized rendering
-const Model = memo(({ path = "/statueModel.glb" }: { path?: string }) => {
-  const group = useRef<any>(null);
-  const gltf: any = useGLTF(path);
+export function preloadSceneModel() {
+  useGLTF.preload("/statueModel.glb");
+}
+
+const Model = memo(({ targetZ }: { targetZ: RefObject<number> }) => {
+  const group = useRef<THREE.Group>(null);
+  const gltf = useGLTF("/statueModel.glb");
 
   useFrame((state, delta) => {
     if (group.current) {
-      // Smooth rotation with capped delta time
       const cappedDelta = Math.min(delta, 0.1);
       group.current.rotation.y += cappedDelta * 0.3;
     }
+    state.camera.position.z = THREE.MathUtils.damp(
+      state.camera.position.z,
+      targetZ.current ?? 4,
+      5,
+      delta
+    );
   });
 
   return (
     <group ref={group} dispose={null}>
-      <primitive 
-        object={gltf.scene} 
-        position={[0, -1.2, 0]} 
-        scale={[1.2, 1.2, 1.2]} 
+      <primitive
+        object={gltf.scene}
+        position={[0, -1.2, 0]}
+        scale={[1.2, 1.2, 1.2]}
       />
     </group>
   );
-});
-
-// Optimized scroll zoom with smoother interpolation
-const ScrollZoom = memo(({ targetZ }: { targetZ: React.MutableRefObject<number> }) => {
-  const { camera, invalidate } = useThree();
-  const lastUpdate = useRef(0);
-
-  useEffect(() => {
-    let raf: number;
-
-    const update = (time: number) => {
-      // Throttle updates to every 16ms (60fps max)
-      if (time - lastUpdate.current < 16) {
-        raf = requestAnimationFrame(update);
-        return;
-      }
-      lastUpdate.current = time;
-
-      const minZ = 1.8;
-      const maxZ = 6;
-      const t = THREE.MathUtils.clamp(targetZ.current, minZ, maxZ);
-
-      // Smoother lerp interpolation
-      camera.position.z = THREE.MathUtils.lerp(camera.position.z, t, 0.08);
-
-      // Only invalidate if there's significant change
-      if (Math.abs(camera.position.z - t) > 0.001) {
-        invalidate();
-      }
-
-      raf = requestAnimationFrame(update);
-    };
-
-    raf = requestAnimationFrame(update);
-    return () => cancelAnimationFrame(raf);
-  }, [camera, targetZ, invalidate]);
-
-  return null;
 });
 
 // Loading fallback component
@@ -183,16 +153,8 @@ export default function ScrollImageSequence() {
               <directionalLight position={[5, 5, 5]} intensity={40} />
               
               <Suspense fallback={<LoadingFallback />}>
-                <Model path="/statueModel.glb" />
+                <Model targetZ={targetZ} />
               </Suspense>
-              
-              <OrbitControls 
-                enabled={false} 
-                enablePan={false} 
-                enableZoom={false} 
-                enableRotate={false}
-              />
-              <ScrollZoom targetZ={targetZ} />
             </Canvas>
           </div>
         )}
@@ -263,6 +225,3 @@ export default function ScrollImageSequence() {
     </div>
   );
 }
-
-// Preload the GLTF model
-useGLTF.preload("/statueModel.glb");

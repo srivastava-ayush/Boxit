@@ -1,17 +1,15 @@
-import { motion } from "framer-motion";
-import { useState, lazy, useEffect, useRef } from "react";
+import { motion, useReducedMotion, useScroll, useTransform } from "framer-motion";
+import { useState, lazy, useEffect, useRef, Suspense } from "react";
 import heroImg from "../../../public/hero-img2.png";
 import paperTex from "../../../public/paper-texture.webp";
 import { Link } from "react-router";
 import promo_1 from "../../../public/promo-1.png";
 import GallerySection from "../ui/gallery";
-import { useScroll, useTransform } from "framer-motion";
 import promo_2 from "../../../public/promo-2.png";
 import promo_3 from "../../../public/promo-3.jpeg";
 import { useAuthStore } from "../../stores/authStore";
 // Phosphor Icons — much richer than Lucide
 import {
-  Sword,
   BookOpenText,
   YoutubeLogo,
   ArrowRight,
@@ -30,12 +28,108 @@ import {
   HandFist,
 } from "@phosphor-icons/react";
 
-const ScrollImageSequence = lazy(() => import("../ui/AnimatedCanvas"));
+const loadScrollScene = () => import("../ui/AnimatedCanvas");
+const ScrollImageSequence = lazy(loadScrollScene);
+
+const revealEase = [0.22, 1, 0.36, 1] as const;
+
+function SplitReveal({
+  text,
+  delay = 0,
+  onScroll = false,
+  className = "",
+}: {
+  text: string;
+  delay?: number;
+  onScroll?: boolean;
+  className?: string;
+}) {
+  const reducedMotion = useReducedMotion();
+  const words = text.split(" ");
+  const visible = { clipPath: "inset(0 0% 0 0)", opacity: 1, x: 0 };
+
+  return (
+    <motion.span
+      aria-hidden="true"
+      className={className}
+      initial={reducedMotion ? "visible" : "hidden"}
+      animate={onScroll ? undefined : "visible"}
+      whileInView={onScroll ? "visible" : undefined}
+      viewport={onScroll ? { once: true, amount: 0.4 } : undefined}
+      variants={{
+        hidden: {},
+        visible: { transition: { delayChildren: delay, staggerChildren: 0.095 } },
+      }}
+    >
+      {words.map((word, index) => (
+        <span key={`${word}-${index}`}>
+          <motion.span
+            className="inline-block"
+            variants={{
+              hidden: { clipPath: "inset(0 100% 0 0)", opacity: 0, x: 12 },
+              visible: { ...visible, transition: { duration: 0.9, ease: revealEase } },
+            }}
+          >
+            {word}
+          </motion.span>
+          {index < words.length - 1 ? " " : null}
+        </span>
+      ))}
+    </motion.span>
+  );
+}
 
 function Home() {
   const lines = ["Built for Warriors.", "Forged in Fire."];
+  const reducedMotion = useReducedMotion();
   const section1Ref = useRef<HTMLElement>(null);
   const section2Ref = useRef<HTMLElement>(null);
+  const sceneRef = useRef<HTMLElement>(null);
+  const [loadScene, setLoadScene] = useState(false);
+
+  useEffect(() => {
+    let active = true;
+    let idleId: number | undefined;
+    let timeoutId: number | undefined;
+
+    const preload = () => {
+      void loadScrollScene().then(({ preloadSceneModel }) => {
+        if (active) preloadSceneModel();
+      });
+    };
+    const schedule = () => {
+      if (typeof window.requestIdleCallback === "function") {
+        idleId = window.requestIdleCallback(preload, { timeout: 3000 });
+      } else {
+        timeoutId = window.setTimeout(preload, 500);
+      }
+    };
+
+    if (document.readyState === "complete") schedule();
+    else window.addEventListener("load", schedule, { once: true });
+
+    return () => {
+      active = false;
+      window.removeEventListener("load", schedule);
+      if (idleId !== undefined) window.cancelIdleCallback(idleId);
+      if (timeoutId !== undefined) window.clearTimeout(timeoutId);
+    };
+  }, []);
+
+  useEffect(() => {
+    const scene = sceneRef.current;
+    if (!scene) return;
+
+    const observer = new IntersectionObserver(([entry]) => {
+      if (entry.isIntersecting) {
+        setLoadScene(true);
+        observer.disconnect();
+      }
+    }, { rootMargin: "800px" });
+
+    observer.observe(scene);
+    return () => observer.disconnect();
+  }, []);
   const { scrollYProgress } = useScroll({
     target: section1Ref,
     offset: ["start end", "end start"],
@@ -62,11 +156,22 @@ function Home() {
           alt="Paper texture overlay"
           className="absolute inset-0 w-full h-full object-cover opacity-60 mix-blend-overlay pointer-events-none"
         />
+        {/* A ring corner behind Tyson, with padded ropes and an apron. */}
+        <div aria-hidden="true" className="hero-ring">
+          <span className="hero-ring-apron" />
+          <span className="hero-ring-rope hero-ring-rope-top" />
+          <span className="hero-ring-rope hero-ring-rope-middle" />
+          <span className="hero-ring-rope hero-ring-rope-bottom" />
+          <span className="hero-ring-post" />
+          <span className="hero-ring-pad hero-ring-pad-top" />
+          <span className="hero-ring-pad hero-ring-pad-middle" />
+          <span className="hero-ring-pad hero-ring-pad-bottom" />
+        </div>
         <motion.img
-          initial={{ x: 100, opacity: 0, filter: "blur(10px)" }}
-          animate={{ x: 0, opacity: 0.55, filter: "" }}
-          transition={{ duration: 1, ease: "easeOut" }}
-          className="md:w-[70%] md:h-[100%] w-[100%] h-[59%] object-cover absolute top-[45vh] md:top-0 md:right-[-150px] -z-0 grayscale-100 select-none pointer-events-none"
+          initial={reducedMotion ? false : { opacity: 0 }}
+          animate={{ opacity: 0.8 }}
+          transition={{ duration: 1.5, ease: revealEase }}
+          className="absolute bottom-0 right-0 w-full h-[52%] object-contain object-bottom md:w-[65%] md:h-full md:object-right-bottom -z-0 grayscale-100 select-none pointer-events-none"
           src={heroImg}
         />
 
@@ -77,35 +182,33 @@ function Home() {
               initial={{ opacity: 0, y: -10 }}
               animate={{ opacity: 1, y: 0 }}
               transition={{ delay: 0.1, duration: 0.6 }}
-              className="inline-flex  items-center gap-2 mb-6 px-4 py-1.5 border border-red-500/40 bg-red-500/10 rounded-full text-red-400 text-xs font-semibold tracking-widest uppercase"
+              style={{ clipPath: "polygon(0 50%, 10% 0, 90% 0, 100% 50%, 90% 100%, 10% 100%)" }}
+              className="inline-flex items-center gap-2 mb-6 px-6 py-2 border border-red-500/40 bg-red-500/10 text-red-400 text-xs font-semibold tracking-widest uppercase"
             >
               <Fire weight="fill" className="animate-pulse  w-3.5 h-3.5 text-yellow-300 " />
               sign up now to get started!
             </motion.div>
           )}
 
-          <h1 className="overflow-hidden leading-tight russo font-extrabold text-5xl md:text-[5rem] tracking-tight">
+          <div className="mb-5 flex items-center gap-3 text-[0.65rem] font-bold uppercase tracking-[0.28em] text-white/60">
+            <HandFist weight="fill" className="h-5 w-5 text-red-500" aria-hidden="true" />
+            <span>Round 01</span>
+            <span className="h-px w-10 bg-red-500/70" aria-hidden="true" />
+            <span>The training camp</span>
+          </div>
+
+          <h1 aria-label={lines.join(" ")} className="leading-tight russo font-extrabold text-5xl md:text-[5rem] tracking-tight">
             {lines.map((line, i) => (
-              <motion.div
-                key={i}
-                initial={{ y: "100%", opacity: 0 }}
-                animate={{ y: "0%", opacity: 1 }}
-                transition={{
-                  duration: 0.8,
-                  delay: i * 0.25,
-                  ease: [0.22, 1, 0.36, 1],
-                }}
-                className="block"
-              >
-                {line}
-              </motion.div>
+              <span key={line} className="block">
+                <SplitReveal text={line} delay={0.18 + i * 0.38} />
+              </span>
             ))}
           </h1>
 
           <motion.p
-            initial={{ opacity: 0, filter: "blur(5px)" }}
-            animate={{ opacity: 1, filter: "blur(0px)" }}
-            transition={{ delay: 0.3, duration: 0.8 }}
+            initial={reducedMotion ? false : { opacity: 0, y: 12 }}
+            animate={{ opacity: 1, y: 0 }}
+            transition={{ delay: 0.85, duration: 0.85, ease: revealEase }}
             className="mt-6 text-lg md:text-xl font-medium text-white/80 max-w-2xl"
           >
             Your Ultimate Boxing Guide – Train, Learn, and Fight! <br />
@@ -116,12 +219,12 @@ function Home() {
           <div className="flex gap-4 mt-8">
             <Link to={"/select"}>
               <motion.button
-                initial={{ opacity: 0 }}
+                initial={reducedMotion ? false : { opacity: 0 }}
                 animate={{ opacity: 1 }}
-                transition={{ delay: 0.2, duration: 0.8 }}
+                transition={{ delay: 1.05, duration: 0.8 }}
                 className="relative overflow-hidden border p-4 px-10 font-bold bg-gradient-to-r from-[#fd5353] to-red-600 text-white hover:bg-black flex items-center gap-2"
               >
-                <Sword weight="bold" className="w-5 h-5" />
+                <HandFist weight="bold" className="w-5 h-5" />
                 Train
                 <motion.div
                   className="absolute top-0 left-[-50%] w-1/4 h-full bg-white opacity-50 blur-xl rounded-full"
@@ -133,10 +236,10 @@ function Home() {
 
             <Link to={"/learn"}>
               <motion.button
-                initial={{ opacity: 0, filter: "blur(1px)" }}
-                animate={{ opacity: 1, filter: "blur(0px)" }}
-                transition={{ delay: 0.3, duration: 0.8 }}
-                className="border p-4 px-10 hover:bg-black font-bold flex items-center gap-2"
+                initial={reducedMotion ? false : { opacity: 0 }}
+                animate={{ opacity: 1 }}
+                transition={{ delay: 1.15, duration: 0.8 }}
+                className="border p-4 px-10 bg-[#202020] hover:bg-black font-bold flex items-center gap-2"
               >
                 <BookOpenText weight="bold" className="w-5 h-5" />
                 Learn
@@ -182,23 +285,17 @@ function Home() {
         <span className="absolute w-[40%] h-[190%] bg-[#ff00002e] blur-[200px] rotate-[-45deg] top-[-140px] left-130 z-0" />
 
         <div className="max-w-5xl w-full px-6 flex flex-col items-center gap-16">
-          <motion.div
-            className="flex flex-col items-center lg:items-start text-center"
-            initial={{ opacity: 0, y: 50 }}
-            whileInView={{ opacity: 1, y: 0 }}
-            viewport={{ once: true }}
-            transition={{ duration: 1 }}
-          >
-            
-
-            <h2 className="text-4xl md:text-6xl font-extrabold text-black text-center russo tracking-tight relative">
-              Experience{" "}
-              <span className="bg-gradient-to-r animate-text drop-shadow-2xl animate-text">
-                Next-Level Boxing
-              </span>{" "}
-              Training
+          <div className="flex flex-col items-center text-center">
+            <span className="mb-5 inline-flex items-center gap-2 text-xs font-bold uppercase tracking-[0.25em] text-red-700">
+              <HandFist weight="fill" className="h-4 w-4" aria-hidden="true" />
+              In your corner / 01
+            </span>
+            <h2 aria-label="Experience Next-Level Boxing Training" className="text-4xl md:text-6xl font-extrabold text-black text-center russo tracking-tight relative">
+              <SplitReveal text="Experience" onScroll />{" "}
+              <SplitReveal text="Next-Level Boxing" delay={0.15} onScroll className="bg-gradient-to-r animate-text drop-shadow-2xl" />{" "}
+              <SplitReveal text="Training" delay={0.4} onScroll />
             </h2>
-          </motion.div>
+          </div>
 
           {/* Feature highlights */}
           <motion.div
@@ -281,24 +378,17 @@ function Home() {
         <span className="absolute w-[40%] h-[190%] bg-[#ffd8d852] blur-[200px] rotate-[-45deg] top-[-140px] right-130 z-0" />
 
         <div className="max-w-5xl w-full px-6 flex flex-col items-center gap-16">
-          <motion.div
-            className="flex flex-col items-center lg:items-start text-center"
-            initial={{ opacity: 0, y: 50 }}
-            whileInView={{ opacity: 1, y: 0 }}
-            viewport={{ once: true }}
-            transition={{ duration: 1 }}
-          >
-            {/* Section badge */}
-        
-
-            <h2 className="text-4xl md:text-6xl font-extrabold text-white text-left russo tracking-tight relative">
-              Analyze{" "}
-              <span className="bg-gradient-to-r animate-text drop-shadow-2xl animate-text">
-                your punches
-              </span>{" "}
-              with AI
+          <div className="flex flex-col items-center text-center">
+            <span className="mb-5 inline-flex items-center gap-2 text-xs font-bold uppercase tracking-[0.25em] text-red-400">
+              <Target weight="bold" className="h-4 w-4" aria-hidden="true" />
+              Read the fight / 02
+            </span>
+            <h2 aria-label="Analyze your punches with AI" className="text-4xl md:text-6xl font-extrabold text-white text-left russo tracking-tight relative">
+              <SplitReveal text="Analyze" onScroll />{" "}
+              <SplitReveal text="your punches" delay={0.15} onScroll className="bg-gradient-to-r animate-text drop-shadow-2xl" />{" "}
+              <SplitReveal text="with AI" delay={0.35} onScroll />
             </h2>
-          </motion.div>
+          </div>
 
           {/* AI feature bullets */}
           <motion.div
@@ -342,7 +432,7 @@ function Home() {
             </div>
           </motion.div>
 
-          <span className="flex w-full justify-center gap-4 z-10">
+          <span className="relative z-30 flex w-full justify-center gap-4">
             <Link to="/learn">
               <button className="px-8 py-5 border-t-2 h-15 flex items-center justify-center gap-2 bg-gradient-to-r from-[#fd5353] to-red-600 hover:to-red-500 text-white rounded-sm font-semibold transition-all shadow-lg hover:shadow-xl">
                 <BookOpenText weight="bold" className="w-5 h-5" />
@@ -368,13 +458,17 @@ function Home() {
       </motion.section>
 
       {/* ─── GALLERY ──────────────────────────────────────────────── */}
-      <section className="relative min-w-full min-h-screen -mt-[70vh] z-20 overflow-visible">
+      <section className="pointer-events-none relative min-w-full min-h-screen -mt-[70vh] z-20 overflow-visible">
         <GallerySection />
       </section>
 
       {/* ─── SCROLL SEQUENCE ──────────────────────────────────────── */}
-      <section className="relative h-[200vh] ease-in w-full">
-        <ScrollImageSequence />
+      <section ref={sceneRef} className="relative h-[200vh] ease-in w-full">
+        {loadScene && (
+          <Suspense fallback={<div className="sticky top-0 flex h-screen items-center justify-center text-sm text-white/60">Loading scene…</div>}>
+            <ScrollImageSequence />
+          </Suspense>
+        )}
       </section>
 
       {/* ─── FOOTER ───────────────────────────────────────────────── */}

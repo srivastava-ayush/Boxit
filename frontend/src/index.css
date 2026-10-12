@@ -110,7 +110,74 @@ a, button{
 /* Hero Gradient */
 .hero-gradient {
 
- background-color: #000000a8;
+  background-color: #000000a8;
+}
+
+/* Layered ring corner for the landing hero. */
+.hero-ring {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  pointer-events: none;
+}
+
+.hero-ring-rope {
+  position: absolute;
+  left: -2%;
+  right: 8%;
+  height: 6px;
+  border-radius: 999px;
+  background: linear-gradient(to bottom, #f5efeb 0%, #aeaaa9 24%, #443d3c 55%, #151313 100%);
+  box-shadow: 0 2px 2px rgba(0, 0, 0, 0.8), 0 7px 12px rgba(0, 0, 0, 0.35);
+  opacity: 0.48;
+}
+
+.hero-ring-rope-top,
+.hero-ring-pad-top { bottom: 32%; }
+
+.hero-ring-rope-middle,
+.hero-ring-pad-middle { bottom: 25%; }
+
+.hero-ring-rope-bottom,
+.hero-ring-pad-bottom { bottom: 18%; }
+
+.hero-ring-rope-middle {
+  height: 8px;
+  background: linear-gradient(to bottom, #ff8880 0%, #c9312a 30%, #721b1b 70%, #290d0d 100%);
+  opacity: 0.65;
+}
+
+.hero-ring-post {
+  position: absolute;
+  right: 7%;
+  bottom: 7%;
+  width: 18px;
+  height: 35%;
+  border-radius: 5px 5px 0 0;
+  background: linear-gradient(to right, #300b0b, #a72c2c 24%, #dd5350 45%, #811d1d 76%, #280a0a);
+  box-shadow: -7px 7px 16px rgba(0, 0, 0, 0.55), inset 1px 0 rgba(255, 255, 255, 0.25);
+  opacity: 0.75;
+}
+
+.hero-ring-pad {
+  position: absolute;
+  right: calc(7% - 13px);
+  width: 44px;
+  height: 20px;
+  transform: translateY(35%);
+  border-radius: 5px;
+  background: linear-gradient(135deg, #ef6159, #a92424 55%, #4e1010);
+  box-shadow: 0 4px 10px rgba(0, 0, 0, 0.55), inset 0 1px rgba(255, 255, 255, 0.3);
+  opacity: 0.78;
+}
+
+.hero-ring-apron {
+  position: absolute;
+  inset: auto 0 0;
+  height: 8%;
+  border-top: 2px solid rgba(182, 49, 43, 0.55);
+  background: linear-gradient(to bottom, rgba(18, 16, 16, 0.6), rgba(4, 4, 4, 0.9));
+  box-shadow: 0 -8px 22px rgba(0, 0, 0, 0.28);
 }
 
 /* Feature Card Background */
