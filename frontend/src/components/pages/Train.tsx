@@ -5,7 +5,7 @@ import { motion } from "framer-motion";
 import * as poseDetection from "@tensorflow-models/pose-detection";
 import "@tensorflow/tfjs-backend-webgl";
 import * as tf from "@tensorflow/tfjs";
-import api from "../../api/api";
+import { completeWorkout } from "../../services/workout";
 import { useAuthStore } from "../../stores/authStore";
 import ComboTray from "../ui/comboTray";
 import TrainHud from "../ui/TrainHud";
@@ -102,6 +102,8 @@ export default function Train() {
   const detectorRef = useRef<poseDetection.PoseDetector | null>(null);
   const lastPositions = useRef<LastPositions>({ left: null, right: null });
   const cooldownRef = useRef(false);
+  const punchCountRef = useRef(0);
+  const trainingStartedAtRef = useRef<number | null>(null);
   const videoRef = useRef<HTMLVideoElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const streamRef = useRef<MediaStream | null>(null);
@@ -287,6 +289,7 @@ export default function Train() {
 
         if (speed > PUNCH_SPEED_THRESHOLD && !cooldownRef.current) {
           setPunchCount((c) => c + 1);
+          punchCountRef.current += 1;
           cooldownRef.current = true;
           setTimeout(() => {
             cooldownRef.current = false;
@@ -479,10 +482,23 @@ export default function Train() {
           trainingStateRef.current.isActive = false;
           setCurrentPunch("Workout Complete!");
 
-          api
-            .post("/workouts", { combo: comboString, reps: reps })
+          const durationMs = trainingStartedAtRef.current
+            ? Date.now() - trainingStartedAtRef.current
+            : undefined;
+          trainingStartedAtRef.current = null;
+
+          completeWorkout({
+            combo: comboString,
+            reps,
+            durationMs,
+            detectedPunches: punchCountRef.current,
+          })
             .then((res) => {
-              setReward({ xpGained: res.data.xpGained, levelGained: res.data.levelGained, isNewLevel: res.data.isNewLevel });
+              setReward({
+                xpGained: res.xpGained,
+                levelGained: res.levelGained,
+                isNewLevel: res.isNewLevel,
+              });
               useAuthStore.getState().fetchUser();
             })
             .catch(console.error);
@@ -493,7 +509,7 @@ export default function Train() {
       trainingStateRef.current.index = nextIndex;
       nextPunch();
     }, intervalTime);
-  }, [combo, intervalTime, isPaused, playPunchSound]);
+  }, [combo, comboString, intervalTime, isPaused, playPunchSound, reps]);
 
   // Countdown effect
   useEffect(() => {
@@ -541,6 +557,8 @@ export default function Train() {
     }
 
     setPunchCount(0);
+    punchCountRef.current = 0;
+    trainingStartedAtRef.current = Date.now();
     setReward(null);
     initAudioContext();
     setRepsLeft(reps);
@@ -574,6 +592,7 @@ export default function Train() {
     setCurrentIndex(0);
     setRepsLeft(reps);
     lastPositions.current = { left: null, right: null };
+    trainingStartedAtRef.current = null;
   }, [reps]);
 
   // Auto-dismiss reward toast after 4s

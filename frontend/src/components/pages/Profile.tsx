@@ -4,6 +4,14 @@ import { useAuthStore } from "../../stores/authStore";
 import { Link } from "react-router";
 import { logoutUser } from "../../services/auth";
 import {
+  fetchRecentWorkouts,
+  fetchWorkoutStats,
+  type WorkoutStats,
+  type WorkoutSummary,
+} from "../../services/workout";
+import parseCombo from "../../utils/parseCombo";
+import punchTypes from "../../data/punchTypes";
+import {
   Home,
   LogOut,
   KeyRound,
@@ -16,10 +24,35 @@ import {
   Flame,
   Star,
   Swords,
+  Target,
+  Timer,
 } from "lucide-react";
 import paperTex from "../../../public/paper-texture.webp";
 
 const XP_PER_LEVEL = 100;
+
+const formatDuration = (ms: number): string => {
+  if (!ms) return "0m";
+
+  const totalMinutes = Math.round(ms / 60000);
+  if (totalMinutes < 1) return "<1m";
+
+  const hours = Math.floor(totalMinutes / 60);
+  const minutes = totalMinutes % 60;
+
+  return hours > 0 ? `${hours}h ${minutes}m` : `${minutes}m`;
+};
+
+const formatComboLabel = (combo: string): string =>
+  parseCombo(combo)
+    .map((punch) => punchTypes[punch]?.name ?? punch)
+    .join(" · ");
+
+const formatSessionDate = (iso: string): string =>
+  new Date(iso).toLocaleDateString(undefined, {
+    month: "short",
+    day: "numeric",
+  });
 
 export default function ProfilePage() {
   const user = useAuthStore((state) => state.user);
@@ -31,10 +64,37 @@ export default function ProfilePage() {
     );
   });
 
+  const [stats, setStats] = useState<WorkoutStats | null>(null);
+  const [recent, setRecent] = useState<WorkoutSummary[]>([]);
+  const [statsLoading, setStatsLoading] = useState(true);
+
   useEffect(() => {
     document.documentElement.classList.toggle("dark", dark);
     localStorage.setItem("theme", dark ? "dark" : "light");
   }, [dark]);
+
+  useEffect(() => {
+    let cancelled = false;
+    const tzOffsetMinutes = -new Date().getTimezoneOffset();
+
+    Promise.all([
+      fetchWorkoutStats({ days: 7, tzOffsetMinutes }),
+      fetchRecentWorkouts(3),
+    ])
+      .then(([statsRes, historyRes]) => {
+        if (cancelled) return;
+        setStats(statsRes.stats);
+        setRecent(historyRes.workouts);
+      })
+      .catch((err) => console.error("Failed to load training stats:", err))
+      .finally(() => {
+        if (!cancelled) setStatsLoading(false);
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, []);
 
   const handleLogout = async () => {
     try {
@@ -61,6 +121,24 @@ export default function ProfilePage() {
     { label: "Streak", value: streak, icon: Flame, color: "text-orange-400 dark:text-orange-400", bg: "bg-orange-500/10" },
     { label: "Awards", value: user?.achievements?.length ?? 0, icon: Star, color: "text-purple-400 dark:text-purple-400", bg: "bg-purple-500/10" },
   ];
+
+  const maxDailyWorkouts = Math.max(
+    1,
+    ...(stats?.daily.map((day) => day.workouts) ?? [0]),
+  );
+
+  // Cards and chart describe the same window, so totals come from the
+  // (dense) daily buckets rather than the all-time totals.
+  const range = stats?.daily.reduce(
+    (acc, day) => ({
+      workouts: acc.workouts + day.workouts,
+      punches: acc.punches + day.punches,
+      reps: acc.reps + day.reps,
+      xp: acc.xp + day.xp,
+      durationMs: acc.durationMs + day.durationMs,
+    }),
+    { workouts: 0, punches: 0, reps: 0, xp: 0, durationMs: 0 },
+  ) ?? { workouts: 0, punches: 0, reps: 0, xp: 0, durationMs: 0 };
 
   return (
     <div className="min-h-screen bg-neutral-50 dark:bg-[#171717] flex flex-col items-center px-4 py-8 relative transition-colors duration-200">
@@ -178,6 +256,121 @@ export default function ProfilePage() {
               <span className="text-[9px] uppercase tracking-[0.12em] text-neutral-400 dark:text-neutral-500 mt-1">{label}</span>
             </motion.div>
           ))}
+        </div>
+
+        {/* Training activity */}
+        <div className="relative z-10 px-5 py-5 border-b border-neutral-100 dark:border-white/5">
+          <div className="flex items-center justify-between mb-4">
+            <p className="text-sm font-semibold text-neutral-800 dark:text-white/80">
+              Training
+            </p>
+            <span className="text-[10px] uppercase tracking-[0.12em] text-neutral-400 dark:text-neutral-500">
+              Last 7 days
+            </span>
+          </div>
+
+          {statsLoading ? (
+            <div className="h-24 rounded-lg bg-neutral-100 dark:bg-white/5 animate-pulse" />
+          ) : stats && stats.totals.workouts > 0 ? (
+            <>
+              <div className="grid grid-cols-3 gap-2 mb-4">
+                {[
+                  { label: "Sessions", value: range.workouts, icon: Swords },
+                  { label: "Punches", value: range.punches, icon: Target },
+                  { label: "Time", value: formatDuration(range.durationMs), icon: Timer },
+                ].map(({ label, value, icon: Icon }) => (
+                  <div
+                    key={label}
+                    className="rounded-lg bg-neutral-50 dark:bg-white/[0.03] border border-neutral-200 dark:border-white/5 px-3 py-2.5"
+                  >
+                    <Icon size={13} className="text-red-500 dark:text-red-400 mb-1" />
+                    <p className="text-base font-bold text-neutral-900 dark:text-white/90 leading-none">
+                      {value}
+                    </p>
+                    <p className="text-[9px] uppercase tracking-[0.12em] text-neutral-400 dark:text-neutral-500 mt-1">
+                      {label}
+                    </p>
+                  </div>
+                ))}
+              </div>
+
+              <div className="flex items-end gap-1.5 h-16 mb-4">
+                {stats.daily.map((day) => {
+                  const height =
+                    day.workouts > 0
+                      ? Math.max(6, Math.round((day.workouts / maxDailyWorkouts) * 56))
+                      : 3;
+
+                  return (
+                    <div
+                      key={day.date}
+                      className="flex-1 flex flex-col items-center justify-end gap-1 h-full"
+                      title={`${day.date}: ${day.workouts} session(s), ${day.reps} reps`}
+                    >
+                      <motion.div
+                        initial={{ height: 0 }}
+                        animate={{ height }}
+                        transition={{ duration: 0.4, ease: [0.16, 1, 0.3, 1] }}
+                        className={`w-full rounded-t ${
+                          day.workouts > 0
+                            ? "bg-gradient-to-t from-red-600 to-red-400"
+                            : "bg-neutral-200 dark:bg-white/10"
+                        }`}
+                      />
+                      <span className="text-[8px] text-neutral-400 dark:text-neutral-500">
+                        {new Date(`${day.date}T00:00:00Z`).toLocaleDateString(undefined, {
+                          weekday: "narrow",
+                          timeZone: "UTC",
+                        })}
+                      </span>
+                    </div>
+                  );
+                })}
+              </div>
+
+              <div className="flex items-center justify-between gap-3 text-xs">
+                <p className="text-neutral-500 dark:text-neutral-400 truncate">
+                  Favourite combo:{" "}
+                  <span className="text-neutral-800 dark:text-white/80 font-medium">
+                    {stats.bestCombo ? formatComboLabel(stats.bestCombo) : "—"}
+                  </span>
+                </p>
+                <p className="text-neutral-400 dark:text-neutral-500 whitespace-nowrap">
+                  {range.reps} reps · {range.xp} XP
+                </p>
+              </div>
+
+              {recent.length > 0 && (
+                <ul className="mt-4 space-y-1.5">
+                  {recent.map((session) => (
+                    <li
+                      key={session._id}
+                      className="flex items-center justify-between gap-2 text-xs px-3 py-2 rounded-lg bg-neutral-50 dark:bg-white/[0.03]"
+                    >
+                      <span className="text-neutral-700 dark:text-white/70 truncate">
+                        {formatComboLabel(session.combo)}
+                      </span>
+                      <span className="text-neutral-400 dark:text-neutral-500 whitespace-nowrap">
+                        {formatSessionDate(session.createdAt)} · +{session.xpGained} XP
+                      </span>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </>
+          ) : (
+            <div className="text-center py-3">
+              <p className="text-sm text-neutral-500 dark:text-neutral-400">
+                No sessions yet.
+              </p>
+              <Link
+                to="/select"
+                className="inline-block mt-1 text-xs text-red-500 dark:text-red-400 hover:underline"
+              >
+                Start your first session
+              </Link>
+            </div>
+          )}
         </div>
 
         {/* Action rows */}
