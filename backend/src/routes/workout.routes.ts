@@ -1,54 +1,47 @@
-import express, { Request } from "express";
+import express from "express";
 import { protect } from "../middlewares/auth.middleware";
+import { validateBody } from "../middlewares/validate.middleware";
+import { workoutSchema } from "../validation/workout.schema";
+import { asyncHandler } from "../utils/async-handler";
+import { HttpError } from "../utils/http-error";
 import User from "../models/user.model";
-
-interface AuthRequest extends Request {
-  user?: any;
-}
 
 const workoutRouter = express.Router();
 
-workoutRouter.post("/", protect, async (req: AuthRequest, res) => {
-  try {
-    const { combo, reps } = req.body;
+workoutRouter.post(
+  "/",
+  protect,
+  validateBody(workoutSchema),
+  asyncHandler(async (req, res) => {
+    const { reps } = req.body;
 
-    const user = await User.findById(req.user._id);
+    // protect() guarantees req.user is set.
+    const user = await User.findById(req.user!._id);
 
     if (!user) {
-      return res.status(404).json({ message: "User not found" });
+      throw new HttpError(404, "User not found");
     }
-    const oldLevel = user.level;
+
+    const levelBefore = user.level;
     const xpGained = reps * 2;
-    
+
     user.addXP(xpGained);
-    
+
     await user.save({ validateBeforeSave: false });
 
-   if( user.level > oldLevel) {
+    const levelGained = user.level - levelBefore;
+    const isNewLevel = levelGained > 0;
 
     res.json({
       success: true,
-      message: "Workout complete! Level up!",
-      xpGained,
-      xp: user.xp,
-      isNewLevel: true,
-      level: user.level,
-    })
-   }
-   else { res.json({
-      success: true,
-      message: "Workout complete!",
+      message: isNewLevel ? "Workout complete! Level up!" : "Workout complete!",
       xpGained,
       xp: user.xp,
       level: user.level,
-      isNewLevel: false,
-    });}
-
-
-  } catch (err) {
-    console.error(err);
-    res.status(500).json({ message: "Server error" });
-  }
-});
+      levelGained,
+      isNewLevel,
+    });
+  }),
+);
 
 export default workoutRouter;

@@ -1,7 +1,7 @@
 import mongoose from "mongoose";
 import bcrypt from "bcryptjs";
 
-interface IUser extends mongoose.Document {
+export interface IUser extends mongoose.Document {
   username: string;
   email: string;
   password: string;
@@ -16,9 +16,12 @@ interface IUser extends mongoose.Document {
   resetPasswordToken?: string;
   resetPasswordExpires?: Date;
   matchPassword(enteredPassword: string): Promise<boolean>;
-  addXP(amount: number): void;
+  /** Adds XP and returns how many levels were gained. */
+  addXP(amount: number): number;
   updateStreak(): void;
 }
+
+export type UserDocument = mongoose.HydratedDocument<IUser>;
 
 const userSchema = new mongoose.Schema<IUser>({
   username: {
@@ -28,6 +31,7 @@ const userSchema = new mongoose.Schema<IUser>({
     lowercase: true,
     minlength: 3,
     maxlength: 20,
+    match: /^[a-z0-9_]+$/,
     trim: true,
   },
   email: {
@@ -69,20 +73,17 @@ userSchema.methods.matchPassword = async function (enteredPassword: string) {
   return await bcrypt.compare(enteredPassword, this.password);
 };
 
-userSchema.methods.addXP = function (amount: number) {
-  console.log(`Adding ${amount} XP to user ${this.username}`);
+userSchema.methods.addXP = function (amount: number): number {
+  let levelsGained = 0;
   this.xp += amount;
 
-  console.log(`User ${this.username} now has ${this.xp} XP and is at level ${this.level}`);
-
-
   while (this.xp >= this.level * 100) {
-    console.log(`User ${this.username} has enough XP to level up!`);
     this.xp -= this.level * 100;
-    console.log(` current lvl: ${this.level}`);
     this.level++;
-    console.log(` new lvl: ${this.level}`);
+    levelsGained++;
   }
+
+  return levelsGained;
 };
 userSchema.methods.updateStreak = function () {
   const nowUTC = new Date();

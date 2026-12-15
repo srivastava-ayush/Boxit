@@ -10,7 +10,7 @@ export default function Login() {
   const [username, setUsername] = useState("");
   const [password, setPassword] = useState("");
   const [error, setError] = useState<string | null>(null);
-  const [streakReward, setStreakReward] = useState<{ xpGained: number; levelGained: number } | null>(null);
+  const [streakReward, setStreakReward] = useState<{ xpGained: number; levelGained?: number } | null>(null);
 
 const setUser = useAuthStore((state) => state.setUser); 
   const handleLogin = async (e: React.FormEvent) => {
@@ -137,28 +137,30 @@ const res = await loginUser({username, password, email: ""});
               </div>
             </motion.div>
 
-            <motion.div
-              initial={{ clipPath: "inset(0 100% 0 0)" }}
-              animate={{ clipPath: "inset(0 0% 0 0)" }}
-              transition={{ delay: 0.35, duration: 0.5, ease: [0.16, 1, 0.3, 1] }}
-              className="relative overflow-hidden"
-            >
-              <div className="flex items-center gap-2.5 bg-gradient-to-r from-[#1a1a1a] to-[#0d0d0d] px-5 py-2.5 rounded-lg border border-[#dc2626]/40 shadow-[0_0_25px_rgba(220,38,38,0.25),inset_0_1px_0_rgba(255,255,255,0.06)]">
-                <motion.span
-                  animate={{ rotate: [0, -15, 0, 15, 0] }}
-                  transition={{ delay: 0.55, duration: 0.5 }}
-                  className="text-lg"
-                >
-                  🏆
-                </motion.span>
-                <span className="font-black text-lg tracking-wide text-white/90">
-                  <span className="text-[#dc2626] mr-1">+</span>
-                  {streakReward.levelGained.toFixed(2)}
-                  <span className="ml-1.5 text-xs font-semibold text-[#dc2626]/80 tracking-[0.15em] uppercase">Level</span>
-                </span>
-                <div className="absolute inset-0 bg-gradient-to-r from-transparent via-white/[0.03] to-transparent -skew-x-12 animate-shimmer" />
-              </div>
-            </motion.div>
+            {Boolean(streakReward.levelGained) && (
+              <motion.div
+                initial={{ clipPath: "inset(0 100% 0 0)" }}
+                animate={{ clipPath: "inset(0 0% 0 0)" }}
+                transition={{ delay: 0.35, duration: 0.5, ease: [0.16, 1, 0.3, 1] }}
+                className="relative overflow-hidden"
+              >
+                <div className="flex items-center gap-2.5 bg-gradient-to-r from-[#1a1a1a] to-[#0d0d0d] px-5 py-2.5 rounded-lg border border-[#dc2626]/40 shadow-[0_0_25px_rgba(220,38,38,0.25),inset_0_1px_0_rgba(255,255,255,0.06)]">
+                  <motion.span
+                    animate={{ rotate: [0, -15, 0, 15, 0] }}
+                    transition={{ delay: 0.55, duration: 0.5 }}
+                    className="text-lg"
+                  >
+                    🏆
+                  </motion.span>
+                  <span className="font-black text-lg tracking-wide text-white/90">
+                    <span className="text-[#dc2626] mr-1">+</span>
+                    {streakReward.levelGained}
+                    <span className="ml-1.5 text-xs font-semibold text-[#dc2626]/80 tracking-[0.15em] uppercase">Level</span>
+                  </span>
+                  <div className="absolute inset-0 bg-gradient-to-r from-transparent via-white/[0.03] to-transparent -skew-x-12 animate-shimmer" />
+                </div>
+              </motion.div>
+            )}
           </motion.div>
         )}
       </AnimatePresence>

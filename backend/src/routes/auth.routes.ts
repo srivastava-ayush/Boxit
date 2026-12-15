@@ -1,15 +1,62 @@
 import express from "express";
-import { forgotPassword, loginUser, logoutUser, registerUser, resendVerification, resetPassword, returnUser, testEmail, verifyEmail } from "../controllers/auth.controller";
+import {
+  forgotPassword,
+  loginUser,
+  logoutUser,
+  registerUser,
+  resendVerification,
+  resetPassword,
+  returnUser,
+  verifyEmail,
+} from "../controllers/auth.controller";
 import { protect } from "../middlewares/auth.middleware";
-const authRouter=  express.Router();
+import { validateBody } from "../middlewares/validate.middleware";
+import {
+  authEmailLimiter,
+  loginLimiter,
+  passwordResetLimiter,
+  registerLimiter,
+  verifyEmailLimiter,
+} from "../middlewares/rate-limit.middleware";
+import {
+  forgotPasswordSchema,
+  loginSchema,
+  registerSchema,
+  resendVerificationSchema,
+  resetPasswordSchema,
+} from "../validation/auth.schema";
 
-authRouter.post("/login", loginUser);
-authRouter.post("/register", registerUser);
+const authRouter = express.Router();
+
+authRouter.post(
+  "/register",
+  registerLimiter,
+  validateBody(registerSchema),
+  registerUser,
+);
+authRouter.post("/login", loginLimiter, validateBody(loginSchema), loginUser);
 authRouter.get("/me", protect, returnUser);
-authRouter.post("/logout", protect, logoutUser);
-authRouter.post("/resend-verification", resendVerification);
-authRouter.post("/forgot-password", forgotPassword);
-authRouter.post("/test-email", testEmail);
-authRouter.post("/reset-password", resetPassword);
-authRouter.get("/verify-email/:token", verifyEmail);
+// Deliberately unprotected: a user with an expired token must still be able
+// to clear their auth cookie.
+authRouter.post("/logout", logoutUser);
+authRouter.post(
+  "/resend-verification",
+  authEmailLimiter,
+  validateBody(resendVerificationSchema),
+  resendVerification,
+);
+authRouter.post(
+  "/forgot-password",
+  authEmailLimiter,
+  validateBody(forgotPasswordSchema),
+  forgotPassword,
+);
+authRouter.post(
+  "/reset-password",
+  passwordResetLimiter,
+  validateBody(resetPasswordSchema),
+  resetPassword,
+);
+authRouter.get("/verify-email/:token", verifyEmailLimiter, verifyEmail);
+
 export default authRouter;

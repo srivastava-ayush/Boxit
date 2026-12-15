@@ -1,27 +1,38 @@
-import { Request, Response, NextFunction } from "express";
-import jwt from "jsonwebtoken";
+import { NextFunction, Request, Response } from "express";
 import User from "../models/user.model";
+import { AUTH_COOKIE_NAME } from "../utils/cookies";
+import { verifyAuthToken } from "../utils/jwt";
 
-const JWT_SECRET = process.env.JWT_SECRET || "supersecretkey";
+export const protect = async (
+  req: Request,
+  res: Response,
+  next: NextFunction,
+): Promise<void> => {
+  const authHeader = req.headers.authorization;
+  const bearerToken = authHeader?.startsWith("Bearer ")
+    ? authHeader.slice("Bearer ".length).trim()
+    : undefined;
+  const token = bearerToken || req.cookies?.[AUTH_COOKIE_NAME];
 
-interface AuthRequest extends Request {
-  user?: any;
-}
+  if (!token) {
+    res.status(401).json({ success: false, message: "Not authorized" });
+    return;
+  }
 
-export const protect = async (req: AuthRequest, res: Response, next: NextFunction) => {
-let token = req.headers.authorization?.split(" ")[1] || req.cookies.token;
+  try {
+    const decoded = verifyAuthToken(token);
+    const user = await User.findById(decoded.id);
 
-if (!token) return res.status(401).json({ message: "Not authorized" });
+    if (!user) {
+      res.status(401).json({ success: false, message: "Not authorized" });
+      return;
+    }
 
-try {
-  const decoded: any = jwt.verify(token, JWT_SECRET);
-  const user = await User.findById(decoded.id);
-  if (!user) return res.status(401).json({ message: "User not found" });
-
-  req.user = user;
-  next();
-} catch (err) {
-  res.status(401).json({ message: "Token invalid" });
-}
-
+    req.user = user;
+    next();
+  } catch {
+    res
+      .status(401)
+      .json({ success: false, message: "Session expired. Please log in again." });
+  }
 };

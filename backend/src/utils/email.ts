@@ -1,18 +1,36 @@
 import https from "https";
+import { env } from "../configs/env";
 
 const BREVO_API_URL = "https://api.brevo.com/v3/smtp/email";
+const MAX_ATTEMPTS = 3;
 
-function sendEmail(
-  to: string,
-  subject: string,
-  htmlContent: string,
-  retries = 2
-): Promise<void> {
+const HTML_ESCAPES: Record<string, string> = {
+  "&": "&amp;",
+  "<": "&lt;",
+  ">": "&gt;",
+  '"': "&quot;",
+  "'": "&#39;",
+};
+
+/** Usernames end up inside HTML emails, so escape them. */
+const escapeHtml = (value: string): string =>
+  value.replace(/[&<>"']/g, (char) => HTML_ESCAPES[char] as string);
+
+function sendEmail(to: string, subject: string, htmlContent: string): Promise<void> {
   return new Promise((resolve, reject) => {
+    if (!env.brevoApiKey || !env.mailFrom) {
+      reject(
+        new Error(
+          "Email service is not configured (BREVO_API_KEY / SMTP_FROM are missing)",
+        ),
+      );
+      return;
+    }
+
     const data = JSON.stringify({
       sender: {
-        name: process.env.SMTP_FROM_NAME || "Boxlit",
-        email: process.env.SMTP_FROM!,
+        name: env.mailFromName,
+        email: env.mailFrom,
       },
       to: [{ email: to }],
       subject,
@@ -27,7 +45,7 @@ function sendEmail(
       family: 4,
       timeout: 30000,
       headers: {
-        "api-key": process.env.BREVO_API_KEY!,
+        "api-key": env.brevoApiKey,
         "Content-Type": "application/json",
         "Content-Length": Buffer.byteLength(data),
       },
@@ -59,29 +77,31 @@ function sendEmail(
 async function sendEmailWithRetry(
   to: string,
   subject: string,
-  htmlContent: string
-) {
-  for (let attempt = 0; attempt <= 2; attempt++) {
+  htmlContent: string,
+): Promise<void> {
+  for (let attempt = 1; attempt <= MAX_ATTEMPTS; attempt++) {
     try {
       await sendEmail(to, subject, htmlContent);
       return;
     } catch (err) {
-      if (attempt < 2) {
-        const delay = Math.pow(2, attempt) * 1000;
-        console.warn(`⚠️ Email send attempt ${attempt + 1} failed, retrying in ${delay}ms...`);
-        await new Promise((r) => setTimeout(r, delay));
-      } else {
-        throw err;
-      }
+      if (attempt === MAX_ATTEMPTS) throw err;
+
+      const delay = Math.pow(2, attempt - 1) * 1000;
+      console.warn(
+        `⚠️ Email send attempt ${attempt} failed, retrying in ${delay}ms...`,
+      );
+      await new Promise((r) => setTimeout(r, delay));
     }
   }
 }
 
+const frontendUrl = env.frontendUrl.replace(/\/$/, "");
+
 export const sendVerificationEmail = async (
   email: string,
-  token: string
-) => {
-  const verifyUrl = `${process.env.FRONTEND_URL}/verify-email?token=${token}`;
+  token: string,
+): Promise<void> => {
+  const verifyUrl = `${frontendUrl}/verify-email?token=${token}`;
 
   try {
     await sendEmailWithRetry(
@@ -107,7 +127,7 @@ export const sendVerificationEmail = async (
         <p>This link expires in 24 hours.</p>
 
         <p>If you didn't create an account, you can ignore this email.</p>
-      `
+      `,
     );
 
     console.log("✅ Verification email sent via Brevo");
@@ -119,14 +139,14 @@ export const sendVerificationEmail = async (
 
 export const sendWelcomeEmail = async (
   email: string,
-  username: string
-) => {
+  username: string,
+): Promise<void> => {
   try {
     await sendEmailWithRetry(
       email,
       "Welcome to Boxlit 🎉",
       `
-        <h2>Welcome ${username}! 🥊</h2>
+        <h2>Welcome ${escapeHtml(username)}! 🥊</h2>
 
         <p>Your account is ready.</p>
 
@@ -138,7 +158,7 @@ export const sendWelcomeEmail = async (
         <p>See you inside!</p>
 
         <strong>— Team Boxlit</strong>
-      `
+      `,
     );
 
     console.log("✅ Welcome email sent via Brevo");
@@ -150,9 +170,9 @@ export const sendWelcomeEmail = async (
 
 export const sendResetEmail = async (
   email: string,
-  token: string
-) => {
-  const resetUrl = `${process.env.FRONTEND_URL}/reset-password?token=${token}`;
+  token: string,
+): Promise<void> => {
+  const resetUrl = `${frontendUrl}/reset-password?token=${token}`;
 
   try {
     await sendEmailWithRetry(
@@ -174,7 +194,7 @@ export const sendResetEmail = async (
         </a>
 
         <p>This link expires in 1 hour.</p>
-      `
+      `,
     );
 
     console.log("✅ Password reset email sent via Brevo");

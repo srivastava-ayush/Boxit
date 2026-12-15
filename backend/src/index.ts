@@ -1,16 +1,21 @@
-import dotenv from "dotenv";
 import dns from "dns";
-dotenv.config();
+import app from "./app";
+import connectDB from "./configs/db";
+import { env } from "./configs/env";
+
 dns.setDefaultResultOrder("ipv4first");
 
-import app from "./app";
+const start = async (): Promise<void> => {
+  await connectDB();
 
-const PORT = process.env.PORT || 5000;
+  app.listen(env.port, () => {
+    console.log(
+      `🚀 Server running on port ${env.port} (${env.nodeEnv})`,
+    );
+  });
+};
 
-app.listen(PORT, () => {
-  console.log(`🚀 Server running on http://localhost:${PORT}`);
-  console.log("[ENV] SMTP_HOST:", process.env.SMTP_HOST);
-  console.log("[ENV] SMTP_USER:", process.env.SMTP_USER ? "set" : "NOT SET");
-  console.log("[ENV] SMTP_PASS:", process.env.SMTP_PASS ? "set" : "NOT SET");
-  console.log("[ENV] FRONTEND_URL:", process.env.FRONTEND_URL);
+start().catch((err) => {
+  console.error("[startup] Failed to start server:", err);
+  process.exit(1);
 });

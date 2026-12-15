@@ -1,41 +1,50 @@
 import express from "express";
 import cors from "cors";
-import connectDB from "./configs/db";
+import cookieParser from "cookie-parser";
 import authRoutes from "./routes/auth.routes";
 import workoutRoutes from "./routes/workout.routes";
-import cookieParser from "cookie-parser";
-
-
-connectDB();
+import { env } from "./configs/env";
+import { apiLimiter } from "./middlewares/rate-limit.middleware";
+import { errorHandler, notFoundHandler } from "./middlewares/error.middleware";
+import { HttpError } from "./utils/http-error";
 
 const app = express();
 
-let allowedOrigins = [
-  "https://boxlit.vercel.app",
-];
+// Required for correct client IPs (rate limiting) behind a single proxy such
+// as Render/Railway/Vercel. Without it every request looks like the proxy.
+if (env.isProduction) {
+  app.set("trust proxy", 1);
+}
 
-if (process.env.NODE_ENV === "development") {
-  allowedOrigins.push("http://localhost:5173");
-}   
+app.disable("x-powered-by");
 
 app.use(
   cors({
     origin: (origin, callback) => {
-      if (!origin) return callback(null, true); // allow mobile apps / curl
+      // Allow non-browser clients (curl, mobile) that send no Origin header.
+      if (!origin) return callback(null, true);
 
-      if (allowedOrigins.includes(origin)) {
-        callback(null, true);
-      } else {
-        callback(new Error("Not allowed by CORS"));
+      if (env.allowedOrigins.includes(origin)) {
+        return callback(null, true);
       }
+
+      callback(new HttpError(403, "Origin not allowed by CORS"));
     },
     credentials: true,
-  })
+  }),
 );
 
-app.use(express.json());
+app.use(express.json({ limit: "16kb" }));
 app.use(cookieParser());
-app.use("/auth", authRoutes);
-app.use("/workouts", workoutRoutes);
+
+app.get("/health", (_req, res) => {
+  res.json({ status: "ok", uptime: process.uptime() });
+});
+
+app.use("/auth", apiLimiter, authRoutes);
+app.use("/workouts", apiLimiter, workoutRoutes);
+
+app.use(notFoundHandler);
+app.use(errorHandler);
 
 export default app;
