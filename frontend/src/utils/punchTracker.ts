@@ -1,5 +1,7 @@
 import {
+  angleAt,
   classifyPunch,
+  STRAIGHT_ELBOW_MIN,
   type ClassifiableKeypoint,
   type Point,
   type PunchClassification,
@@ -9,63 +11,120 @@ import {
 /**
  * Stateful per-hand punch detector.
  *
- * A raw wrist-speed threshold over-counts: camera jitter, guard adjustments,
- * retractions and one long punch all look like repeated hits. This tracker:
+ * Pose estimation in a webcam feed is noisy and a punch is more than "wrist
+ * moved fast". This tracker combines:
  *
- *   - smooths wrist positions to remove pose-estimation jitter
- *   - measures speed relative to shoulder width, so distance from the camera
- *     and video resolution do not change the threshold
- *   - only accepts motion that moves the fist away from the shoulder (or an
- *     uppercut rising from below the shoulder)
- *   - counts one punch per motion burst and requires the hand to slow down
- *     again before another punch can be counted
+ *   - wrist positions measured relative to the shoulder, so body sway does not
+ *     look like a punch
+ *   - a slowly adapting body scale, so shoulder-width changes while turning
+ *     do not inflate speed
+ *   - smoothing and a low wrist confidence gate (fast punches often have low
+ *     MoveNet wrist confidence)
+ *   - burst tracking: a punch must start with fast motion away from guard and
+ *     then show arm extension (or a large displacement / rising uppercut)
+ *   - peak-based classification: a cross that starts with a bent elbow is
+ *     classified once the arm extends, not on the first frame of movement
+ *   - guard-return re-arming with cooldowns, so one punch counts once
  */
 
 const SMOOTHING = 0.6;
-const GUARD_SMOOTHING = 0.15;
+const GUARD_SMOOTHING = 0.08;
+const GUARD_ANGLE_SMOOTHING = 0.05;
+const BODY_SCALE_SMOOTHING = 0.05;
 const DEFAULT_BODY_SCALE = 100;
 
+// Confidence gates. MoveNet wrist confidence regularly drops to ~0.25 during
+// a fast punch, especially with motion blur, so 0.5 was far too strict.
+const MIN_WRIST_CONFIDENCE = 0.2;
+const MIN_SHOULDER_CONFIDENCE = 0.25;
+const MIN_ELBOW_CONFIDENCE = 0.25;
+const MIN_BODY_SCALE_PX = 12;
+
 // Body widths per second.
-const MIN_PUNCH_SPEED = 2.4;
-const MIN_OUTWARD_SPEED = 0.8;
-const MIN_UPPERCUT_SPEED = 1.6;
+const START_SPEED = 1.8;
+const MIN_PUNCH_SPEED = 2.0;
+const LOW_SPEED = 1.1;
 const REARM_SPEED = 1.1;
+const MIN_START_OUTWARD_SPEED = 0.25;
+const MIN_START_UPPERCUT_SPEED = 0.4;
+const MIN_UPPERCUT_SPEED = 1.6;
 
-// The fist must leave the learned guard position, otherwise pose jitter and
-// small guard adjustments are counted as punches.
-const MIN_GUARD_DISPLACEMENT = 0.22;
+// Guard displacement (body widths).
+const MIN_START_DISPLACEMENT = 0.1;
+const MIN_CONFIRM_DISPLACEMENT = 0.15;
+const EXTENSION_OR_LARGE_DISPLACEMENT = 0.65;
+const LARGE_DISPLACEMENT = 0.85;
+const LARGE_REACH_DELTA = 0.65;
+const MIN_UPPERCUT_DISPLACEMENT = 0.15;
 
-// Re-arm once the hand has slowed down near its guard. If the hand is held
-// out for a long time, force a re-arm so tracking cannot get stuck.
-const REARM_GUARD_DISTANCE = 0.45;
-const REARM_TIMEOUT_MS = 1200;
+// Arm extension (degrees).
+const MIN_EXTENDED_ELBOW = 50;
+const MIN_ELBOW_GAIN = 25;
 
+// Burst end / re-arm timing.
 const REARM_FRAMES = 2;
-const MIN_PUNCH_GAP_MS = 200;
+const BURST_LOW_FRAMES = 3;
+const BURST_MAX_MS = 900;
+const BURST_IDLE_MS = 220;
+const FAST_BURST_SPEED = 1.5;
+const MIN_PUNCH_GAP_MS = 180;
+const VALID_RECOVER_TIMEOUT_MS = 1200;
+const INVALID_RECOVER_TIMEOUT_MS = 600;
 const MAX_FRAME_GAP_MS = 400;
+const REARM_GUARD_DISTANCE = 0.45;
 
 export interface PunchTrackerInput {
   keypoints: ClassifiableKeypoint[];
   side: PunchSide;
-  wrist: Point;
+  wrist: Point & { score?: number };
   /** Monotonic timestamp in milliseconds (Date.now() is fine). */
   timestamp: number;
 }
 
 export interface TrackedPunch extends PunchClassification {
-  /** Smoothed wrist speed in body widths per second. */
+  /** Smoothed wrist speed in body widths per second at the peak frame. */
   speed: number;
-  /** Wrist reach from the shoulder in shoulder widths. */
+  /** Wrist reach from the shoulder in body widths at the peak frame. */
   extension: number;
 }
 
+interface PeakSnapshot {
+  timestamp: number;
+  keypoints: ClassifiableKeypoint[];
+  wrist: Point;
+  previousWrist: Point;
+  angle: number | null;
+  speed: number;
+  extension: number;
+}
+
+interface BurstState {
+  startedAt: number;
+  lastFastAt: number;
+  lowSpeedFrames: number;
+  maxSpeed: number;
+  maxGuardDistance: number;
+  maxReachDelta: number;
+  maxUpwardSpeed: number;
+  maxUpwardDisplacement: number;
+  maxAngle: number | null;
+  peakAngle: PeakSnapshot | null;
+  peakMotion: PeakSnapshot | null;
+  bestGuardDistance: number;
+  guardReach: number;
+}
+
 interface HandState {
-  smoothed: Point | null;
-  /** Slowly adapting resting/guard position for this hand. */
-  guard: Point | null;
+  smoothedRel: Point | null;
+  guardRel: Point | null;
+  guardAngle: number | null;
+  bodyScale: number | null;
   lastTimestamp: number | null;
+  lastRawWrist: Point | null;
   armed: boolean;
+  burst: BurstState | null;
   lastPunchAt: number;
+  recoverTimeoutMs: number;
   lowSpeedFrames: number;
 }
 
@@ -75,19 +134,25 @@ const distance = (a: Point, b: Point): number =>
 const findKeypoint = (
   keypoints: ClassifiableKeypoint[],
   name: string,
+  minConfidence: number,
 ): ClassifiableKeypoint | null => {
   const keypoint = keypoints.find((kp) => kp.name === name);
   if (!keypoint) return null;
-  if (keypoint.score !== undefined && keypoint.score < 0.3) return null;
+  if (keypoint.score !== undefined && keypoint.score < minConfidence) return null;
   return keypoint;
 };
 
 const newHandState = (): HandState => ({
-  smoothed: null,
-  guard: null,
+  smoothedRel: null,
+  guardRel: null,
+  guardAngle: null,
+  bodyScale: null,
   lastTimestamp: null,
+  lastRawWrist: null,
   armed: true,
+  burst: null,
   lastPunchAt: 0,
+  recoverTimeoutMs: VALID_RECOVER_TIMEOUT_MS,
   lowSpeedFrames: 0,
 });
 
@@ -105,6 +170,43 @@ export class PunchTracker {
     }
 
     this.hands = { left: newHandState(), right: newHandState() };
+  }
+
+  private snapshotKeypoints(
+    keypoints: ClassifiableKeypoint[],
+    side: PunchSide,
+  ): ClassifiableKeypoint[] {
+    const names = new Set([
+      `${side}_shoulder`,
+      side === "left" ? "right_shoulder" : "left_shoulder",
+      `${side}_elbow`,
+    ]);
+    return keypoints
+      .filter((kp) => kp.name && names.has(kp.name))
+      .map((kp) => ({ ...kp }));
+  }
+
+  private createSnapshot(
+    keypoints: ClassifiableKeypoint[],
+    side: PunchSide,
+    wrist: Point,
+    previousWrist: Point | null,
+    angle: number | null,
+    speed: number,
+    extension: number,
+    timestamp: number,
+  ): PeakSnapshot {
+    return {
+      timestamp,
+      keypoints: this.snapshotKeypoints(keypoints, side),
+      wrist: { x: wrist.x, y: wrist.y },
+      previousWrist: previousWrist
+        ? { x: previousWrist.x, y: previousWrist.y }
+        : { x: wrist.x, y: wrist.y },
+      angle,
+      speed,
+      extension,
+    };
   }
 
   update({
@@ -125,122 +227,322 @@ export class PunchTracker {
     const state = this.hands[side];
 
     if (
-      state.lastTimestamp !== null &&
-      (timestamp < state.lastTimestamp ||
-        timestamp - state.lastTimestamp > MAX_FRAME_GAP_MS)
+      wrist.score !== undefined &&
+      wrist.score < MIN_WRIST_CONFIDENCE
     ) {
-      // Tracking was interrupted; restart from the current position.
-      this.hands[side] = {
-        ...newHandState(),
-        smoothed: { x: wrist.x, y: wrist.y },
-        guard: { x: wrist.x, y: wrist.y },
-        lastTimestamp: timestamp,
-      };
       return null;
     }
 
-    if (!state.smoothed || state.lastTimestamp === null) {
-      state.smoothed = { x: wrist.x, y: wrist.y };
-      state.guard = { x: wrist.x, y: wrist.y };
-      state.lastTimestamp = timestamp;
-      return null;
-    }
-
-    const dt = Math.min(
-      Math.max((timestamp - state.lastTimestamp) / 1000, 0.016),
-      0.25,
+    const shoulder = findKeypoint(
+      keypoints,
+      `${side}_shoulder`,
+      MIN_SHOULDER_CONFIDENCE,
     );
-    const previous = state.smoothed;
-    const smoothed = {
-      x: previous.x + (wrist.x - previous.x) * SMOOTHING,
-      y: previous.y + (wrist.y - previous.y) * SMOOTHING,
-    };
-
-    state.smoothed = smoothed;
-    state.lastTimestamp = timestamp;
-
-    const shoulder = findKeypoint(keypoints, `${side}_shoulder`);
     if (!shoulder) return null;
 
     const otherShoulder = findKeypoint(
       keypoints,
       side === "left" ? "right_shoulder" : "left_shoulder",
+      MIN_SHOULDER_CONFIDENCE,
     );
     const shoulderWidth = otherShoulder
       ? distance(shoulder, otherShoulder)
       : 0;
-    const bodyScale =
-      shoulderWidth >= 12 ? shoulderWidth : DEFAULT_BODY_SCALE;
+
+    const elbow = findKeypoint(
+      keypoints,
+      `${side}_elbow`,
+      MIN_ELBOW_CONFIDENCE,
+    );
+    const angle = elbow ? angleAt(shoulder, elbow, wrist) : null;
+
+    if (state.bodyScale === null) {
+      state.bodyScale =
+        shoulderWidth >= MIN_BODY_SCALE_PX
+          ? shoulderWidth
+          : DEFAULT_BODY_SCALE;
+    } else if (!state.burst && shoulderWidth >= MIN_BODY_SCALE_PX) {
+      state.bodyScale +=
+        (shoulderWidth - state.bodyScale) * BODY_SCALE_SMOOTHING;
+    }
+    const bodyScale = state.bodyScale;
+
+    const rawRel: Point = {
+      x: wrist.x - shoulder.x,
+      y: wrist.y - shoulder.y,
+    };
+
+    const gapTooLong =
+      state.lastTimestamp === null ||
+      timestamp < state.lastTimestamp ||
+      timestamp - state.lastTimestamp > MAX_FRAME_GAP_MS;
+
+    if (!state.smoothedRel || gapTooLong) {
+      this.hands[side] = {
+        ...newHandState(),
+        smoothedRel: rawRel,
+        guardRel: rawRel,
+        guardAngle: angle,
+        bodyScale,
+        lastTimestamp: timestamp,
+        lastRawWrist: { x: wrist.x, y: wrist.y },
+      };
+      return null;
+    }
+
+    const dt = Math.min(
+      Math.max((timestamp - state.lastTimestamp!) / 1000, 0.016),
+      0.25,
+    );
+    const previous = state.smoothedRel;
+    const smoothed: Point = {
+      x: previous.x + (rawRel.x - previous.x) * SMOOTHING,
+      y: previous.y + (rawRel.y - previous.y) * SMOOTHING,
+    };
+    const previousRaw = state.lastRawWrist;
+
+    state.smoothedRel = smoothed;
+    state.lastTimestamp = timestamp;
+    state.lastRawWrist = { x: wrist.x, y: wrist.y };
 
     const speed = distance(previous, smoothed) / dt / bodyScale;
     const outwardSpeed =
-      (distance(smoothed, shoulder) - distance(previous, shoulder)) /
+      (distance(smoothed, { x: 0, y: 0 }) -
+        distance(previous, { x: 0, y: 0 })) /
       dt /
       bodyScale;
     const upwardSpeed = (previous.y - smoothed.y) / dt / bodyScale;
-    const wasBelowShoulder = previous.y >= shoulder.y + 0.15 * bodyScale;
+    const wasBelowShoulder = previous.y >= 0.1 * bodyScale;
 
     state.lowSpeedFrames =
       speed <= REARM_SPEED ? state.lowSpeedFrames + 1 : 0;
 
+    const guard = state.guardRel!;
+    const guardDistance = distance(smoothed, guard) / bodyScale;
+    const reach = distance(smoothed, { x: 0, y: 0 }) / bodyScale;
+    const guardReach = distance(guard, { x: 0, y: 0 }) / bodyScale;
+    const reachDelta = reach - guardReach;
+    const extension = distance(wrist, shoulder) / bodyScale;
+
+    // ---------------------------------------------------------------
+    // Active burst: accumulate evidence and confirm/finalize once.
+    // ---------------------------------------------------------------
+    if (state.burst) {
+      const burst = state.burst;
+      const duration = timestamp - burst.startedAt;
+      burst.lowSpeedFrames =
+        speed <= LOW_SPEED ? burst.lowSpeedFrames + 1 : 0;
+      burst.maxSpeed = Math.max(burst.maxSpeed, speed);
+      burst.maxGuardDistance = Math.max(burst.maxGuardDistance, guardDistance);
+      burst.maxReachDelta = Math.max(burst.maxReachDelta, reachDelta);
+      burst.maxUpwardSpeed = Math.max(burst.maxUpwardSpeed, upwardSpeed);
+      burst.maxUpwardDisplacement = Math.max(
+        burst.maxUpwardDisplacement,
+        (guard.y - smoothed.y) / bodyScale,
+      );
+      if (speed >= FAST_BURST_SPEED) burst.lastFastAt = timestamp;
+
+      if (angle !== null && (burst.maxAngle === null || angle > burst.maxAngle)) {
+        burst.maxAngle = angle;
+        burst.peakAngle = this.createSnapshot(
+          keypoints,
+          side,
+          wrist,
+          previousRaw,
+          angle,
+          speed,
+          extension,
+          timestamp,
+        );
+      }
+
+      if (guardDistance >= burst.bestGuardDistance) {
+        burst.bestGuardDistance = guardDistance;
+        burst.peakMotion = this.createSnapshot(
+          keypoints,
+          side,
+          wrist,
+          previousRaw,
+          angle,
+          speed,
+          extension,
+          timestamp,
+        );
+      }
+
+      const angleGain =
+        burst.peakAngle && state.guardAngle !== null
+          ? burst.peakAngle.angle! - state.guardAngle
+          : burst.peakAngle
+            ? burst.peakAngle.angle!
+            : 0;
+
+      const straightConfirmed =
+        burst.maxSpeed >= MIN_PUNCH_SPEED &&
+        burst.peakAngle !== null &&
+        burst.peakAngle.angle !== null &&
+        burst.peakAngle.angle >= STRAIGHT_ELBOW_MIN &&
+        angleGain >= MIN_ELBOW_GAIN &&
+        burst.maxGuardDistance >= MIN_CONFIRM_DISPLACEMENT;
+
+      const uppercutConfirmed =
+        burst.maxSpeed >= MIN_PUNCH_SPEED &&
+        burst.peakAngle !== null &&
+        burst.peakAngle.angle !== null &&
+        burst.peakAngle.angle >= MIN_EXTENDED_ELBOW &&
+        burst.peakAngle.angle < STRAIGHT_ELBOW_MIN &&
+        burst.maxUpwardSpeed >= MIN_UPPERCUT_SPEED &&
+        burst.maxUpwardDisplacement >= MIN_UPPERCUT_DISPLACEMENT &&
+        burst.maxGuardDistance >= MIN_CONFIRM_DISPLACEMENT;
+
+      const ended =
+        burst.lowSpeedFrames >= BURST_LOW_FRAMES ||
+        duration >= BURST_MAX_MS ||
+        timestamp - burst.lastFastAt > BURST_IDLE_MS;
+
+      if (straightConfirmed || uppercutConfirmed || ended) {
+        let valid = straightConfirmed || uppercutConfirmed;
+
+        if (!valid) {
+          const hasElbowExtension =
+            burst.peakAngle !== null &&
+            burst.peakAngle.angle !== null &&
+            burst.peakAngle.angle >= MIN_EXTENDED_ELBOW &&
+            (angleGain >= MIN_ELBOW_GAIN ||
+              burst.maxGuardDistance >= EXTENSION_OR_LARGE_DISPLACEMENT ||
+              (burst.maxUpwardSpeed >= MIN_UPPERCUT_SPEED &&
+                burst.maxUpwardDisplacement >= MIN_UPPERCUT_DISPLACEMENT));
+
+          const hasLargeMotion =
+            burst.maxGuardDistance >= LARGE_DISPLACEMENT ||
+            burst.maxReachDelta >= LARGE_REACH_DELTA;
+
+          valid =
+            burst.maxSpeed >= MIN_PUNCH_SPEED &&
+            (hasElbowExtension || hasLargeMotion);
+        }
+
+        const snapshot = burst.peakAngle ?? burst.peakMotion;
+        state.burst = null;
+
+        if (valid && snapshot) {
+          const punch = classifyPunch({
+            keypoints: snapshot.keypoints,
+            side,
+            wrist: snapshot.wrist,
+            previousWrist: snapshot.previousWrist,
+            minConfidence: MIN_ELBOW_CONFIDENCE,
+          });
+
+          if (punch) {
+            state.armed = false;
+            state.lastPunchAt = timestamp;
+            state.recoverTimeoutMs = VALID_RECOVER_TIMEOUT_MS;
+            state.lowSpeedFrames = 0;
+            return {
+              ...punch,
+              speed: snapshot.speed,
+              extension: snapshot.extension,
+            };
+          }
+        }
+
+        // Invalid burst: cooldown briefly and wait for the hand to settle.
+        state.armed = false;
+        state.lastPunchAt = timestamp;
+        state.recoverTimeoutMs = INVALID_RECOVER_TIMEOUT_MS;
+        state.lowSpeedFrames = 0;
+      }
+
+      return null;
+    }
+
+    // ---------------------------------------------------------------
+    // Re-arm only after the hand returns to guard or a recovery timeout.
+    // ---------------------------------------------------------------
     if (!state.armed) {
       const sincePunch = timestamp - state.lastPunchAt;
-      const nearGuard =
-        state.guard !== null &&
-        distance(smoothed, state.guard) / bodyScale <= REARM_GUARD_DISTANCE;
-
+      const nearGuard = guardDistance <= REARM_GUARD_DISTANCE;
       if (
         sincePunch >= MIN_PUNCH_GAP_MS &&
         state.lowSpeedFrames >= REARM_FRAMES &&
-        (nearGuard || sincePunch >= REARM_TIMEOUT_MS)
+        (nearGuard || sincePunch >= state.recoverTimeoutMs)
       ) {
         state.armed = true;
-        state.guard = { x: smoothed.x, y: smoothed.y };
+        state.guardRel = { x: smoothed.x, y: smoothed.y };
+        if (angle !== null) state.guardAngle = angle;
+        state.lowSpeedFrames = 0;
       }
       return null;
     }
 
-    if (!state.guard) {
-      state.guard = { x: previous.x, y: previous.y };
+    // While armed and moving slowly, keep the resting guard baseline current.
+    if (speed <= LOW_SPEED) {
+      state.guardRel = {
+        x: state.guardRel!.x + (smoothed.x - state.guardRel!.x) * GUARD_SMOOTHING,
+        y: state.guardRel!.y + (smoothed.y - state.guardRel!.y) * GUARD_SMOOTHING,
+      };
+      if (angle !== null) {
+        state.guardAngle =
+          state.guardAngle === null
+            ? angle
+            : state.guardAngle +
+              (angle - state.guardAngle) * GUARD_ANGLE_SMOOTHING;
+      }
     }
 
-    // Keep the guard baseline current while the hand is not punching.
-    if (speed <= REARM_SPEED) {
-      state.guard = {
-        x: state.guard.x + (smoothed.x - state.guard.x) * GUARD_SMOOTHING,
-        y: state.guard.y + (smoothed.y - state.guard.y) * GUARD_SMOOTHING,
+    // ---------------------------------------------------------------
+    // Armed: start a burst on fast motion away from guard.
+    // ---------------------------------------------------------------
+    const movingOut =
+      outwardSpeed >= MIN_START_OUTWARD_SPEED ||
+      (upwardSpeed >= MIN_START_UPPERCUT_SPEED && wasBelowShoulder);
+
+    if (
+      speed >= START_SPEED &&
+      guardDistance >= MIN_START_DISPLACEMENT &&
+      movingOut
+    ) {
+      const snapshot =
+        angle !== null
+          ? this.createSnapshot(
+              keypoints,
+              side,
+              wrist,
+              previousRaw,
+              angle,
+              speed,
+              extension,
+              timestamp,
+            )
+          : null;
+
+      state.burst = {
+        startedAt: timestamp,
+        lastFastAt: timestamp,
+        lowSpeedFrames: 0,
+        maxSpeed: speed,
+        maxGuardDistance: guardDistance,
+        maxReachDelta: reachDelta,
+        maxUpwardSpeed: upwardSpeed,
+        maxUpwardDisplacement: (guard.y - smoothed.y) / bodyScale,
+        maxAngle: angle,
+        peakAngle: snapshot,
+        peakMotion: this.createSnapshot(
+          keypoints,
+          side,
+          wrist,
+          previousRaw,
+          angle,
+          speed,
+          extension,
+          timestamp,
+        ),
+        bestGuardDistance: guardDistance,
+        guardReach,
       };
     }
 
-    if (speed < MIN_PUNCH_SPEED) return null;
-
-    const guardDisplacement =
-      distance(smoothed, state.guard) / bodyScale;
-    if (guardDisplacement < MIN_GUARD_DISPLACEMENT) return null;
-
-    const isPunchMotion =
-      outwardSpeed >= MIN_OUTWARD_SPEED ||
-      (upwardSpeed >= MIN_UPPERCUT_SPEED && wasBelowShoulder);
-
-    if (!isPunchMotion) return null;
-
-    const punch = classifyPunch({
-      keypoints,
-      side,
-      wrist: smoothed,
-      previousWrist: previous,
-    });
-
-    if (!punch) return null;
-
-    state.armed = false;
-    state.lastPunchAt = timestamp;
-    state.lowSpeedFrames = 0;
-
-    return {
-      ...punch,
-      speed,
-      extension: distance(smoothed, shoulder) / bodyScale,
-    };
+    return null;
   }
 }

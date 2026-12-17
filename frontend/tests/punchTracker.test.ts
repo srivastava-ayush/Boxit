@@ -48,12 +48,13 @@ describe("PunchTracker", () => {
       { t: 450, x: 105, y: 120 },
       { t: 500, x: 105, y: 120 },
       { t: 550, x: 65, y: 120 },
+      { t: 600, x: 55, y: 120 },
     ]);
 
     assert.equal(punches.length, 2);
     assert.equal(punches[0].id, "1");
     assert.equal(punches[0].category, "jab");
-    assert.equal(punches[1].t, 550);
+    assert.equal(punches[1].t, 600);
   });
 
   test("does not recount while the arm is still moving or being held out", () => {
@@ -111,6 +112,101 @@ describe("PunchTracker", () => {
     assert.equal(punches.length, 2);
   });
 
+
+  test("counts a punch when wrist confidence drops during the extension", () => {
+    const tracker = new PunchTracker();
+    const positions = [
+      { t: 0, x: 105, y: 120, score: 0.6 },
+      { t: 50, x: 70, y: 120, score: 0.55 },
+      { t: 100, x: 60, y: 120, score: 0.25 },
+      { t: 150, x: 60, y: 120, score: 0.24 },
+      { t: 200, x: 60, y: 120, score: 0.6 },
+    ];
+    const punches = [];
+    for (const position of positions) {
+      const punch = tracker.update({
+        keypoints: keypoints(),
+        side: "left",
+        wrist: { x: position.x, y: position.y, score: position.score },
+        timestamp: position.t,
+      });
+      if (punch) punches.push(punch);
+    }
+
+    assert.equal(punches.length, 1);
+    assert.equal(punches[0].id, "1");
+  });
+
+  test("ignores a fast guard adjustment with a bent elbow", () => {
+    const tracker = new PunchTracker();
+    const guardKeypoints = () => [
+      { name: "left_shoulder", x: 100, y: 100, score: 0.95 },
+      { name: "right_shoulder", x: 200, y: 100, score: 0.95 },
+      { name: "left_elbow", x: 85, y: 150, score: 0.95 },
+      { name: "right_elbow", x: 215, y: 150, score: 0.95 },
+    ];
+    const punches = feed(
+      tracker,
+      "left",
+      [
+        { t: 0, x: 105, y: 120 },
+        { t: 50, x: 80, y: 120 },
+        { t: 100, x: 80, y: 120 },
+        { t: 150, x: 80, y: 120 },
+        { t: 200, x: 80, y: 120 },
+      ],
+      guardKeypoints(),
+    );
+
+    assert.equal(punches.length, 0);
+  });
+
+  test("classifies a cross from peak extension rather than onset", () => {
+    const tracker = new PunchTracker();
+    const frames = [
+      {
+        t: 0,
+        wrist: { x: 205, y: 120 },
+        elbow: { x: 215, y: 140 },
+      },
+      {
+        t: 50,
+        wrist: { x: 240, y: 120 },
+        elbow: { x: 215, y: 140 },
+      },
+      {
+        t: 100,
+        wrist: { x: 280, y: 120 },
+        elbow: { x: 240, y: 120 },
+      },
+    ];
+    const punches = [];
+    for (const frame of frames) {
+      const kps: ClassifiableKeypoint[] = [
+        { name: "left_shoulder", x: 100, y: 100, score: 0.95 },
+        { name: "right_shoulder", x: 200, y: 100, score: 0.95 },
+        { name: "left_elbow", x: 85, y: 150, score: 0.95 },
+        {
+          name: "right_elbow",
+          x: frame.elbow.x,
+          y: frame.elbow.y,
+          score: 0.95,
+        },
+      ];
+      const punch = tracker.update({
+        keypoints: kps,
+        side: "right",
+        wrist: frame.wrist,
+        timestamp: frame.t,
+      });
+      if (punch) punches.push(punch);
+    }
+
+    assert.equal(punches.length, 1);
+    assert.equal(punches[0].id, "2");
+    assert.equal(punches[0].category, "cross");
+  });
+
   test("ignores slow drift and pose jitter", () => {
     const tracker = new PunchTracker();
     const positions = [{ t: 0, x: 105, y: 120 }];
@@ -149,6 +245,7 @@ describe("PunchTracker", () => {
       [
         { t: 0, x: 105, y: 180 },
         { t: 50, x: 105, y: 140 },
+        { t: 100, x: 105, y: 140 },
       ],
       kps,
     );

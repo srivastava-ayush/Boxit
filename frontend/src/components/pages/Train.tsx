@@ -31,7 +31,8 @@ import {
 // Constants
 const DETECTION_INTERVAL = 50;
 const KEYPOINT_CONFIDENCE_THRESHOLD = 0.3;
-const WRIST_CONFIDENCE_THRESHOLD = 0.5;
+// Fast punches often have low MoveNet wrist confidence due to motion blur.
+const WRIST_CONFIDENCE_THRESHOLD = 0.2;
 const COUNTDOWN_DURATION = 3;
 const MIN_PLAYBACK_RATE = 0.5;
 const MAX_PLAYBACK_RATE = 2.0;

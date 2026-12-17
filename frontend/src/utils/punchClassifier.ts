@@ -45,9 +45,11 @@ export interface ClassifyPunchInput {
 
 const DEFAULT_MIN_CONFIDENCE = 0.3;
 
-// Elbow angle thresholds (degrees, 180 = fully straight).
-const BENT_ELBOW_MAX = 130;
-const STRAIGHT_ELBOW_MIN = 150;
+// Elbow angle thresholds (degrees, 180 = fully straight). From a front-facing
+// webcam, forward extension is foreshortened by 2D projection; real straight
+// punches often peak around 105-135 degrees rather than 180.
+export const BENT_ELBOW_MAX = 95;
+export const STRAIGHT_ELBOW_MIN = 105;
 
 // Arm reach relative to shoulder width when elbow angles are unavailable.
 const SHORT_REACH_MAX = 0.9;
