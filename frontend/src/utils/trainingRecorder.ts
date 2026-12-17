@@ -29,7 +29,9 @@ export const MOVENET_KEYPOINT_NAMES = [
 export const WINDOW_FRAMES = 30;
 export const KEYPOINT_COUNT = MOVENET_KEYPOINT_NAMES.length;
 export const FEATURES_PER_FRAME = KEYPOINT_COUNT * 2;
-export const DATASET_VERSION = 1;
+export const TRACE_FEATURES_PER_FRAME = KEYPOINT_COUNT * 3;
+export const MAX_TRACE_FRAMES = 7200;
+export const DATASET_VERSION = 2;
 export const PUNCH_LABELS = new Set(["1", "2", "3", "4", "5", "6"]);
 
 export interface PoseKeypointLike {
@@ -45,6 +47,23 @@ export interface TrainingSample {
   frames: number[][];
 }
 
+export interface TrainingTraceFrame {
+  /** Milliseconds since the cue sequence started. */
+  t: number;
+  /** Cue displayed in the HUD when this frame was captured. */
+  cue: string;
+  /** 17 x (normalized x, normalized y, confidence). */
+  keypoints: number[];
+}
+
+export interface TrainingTraceEvent {
+  t: number;
+  cue: string;
+  side: "left" | "right";
+  id: string;
+  category: string;
+}
+
 export interface TrainingDataset {
   version: typeof DATASET_VERSION;
   kind: "boxlit-keypoint-windows";
@@ -55,6 +74,10 @@ export interface TrainingDataset {
   captureIntervalMs: number;
   combo?: string;
   samples: TrainingSample[];
+  /** Continuous pose trace (including low-confidence points) for calibration. */
+  trace: TrainingTraceFrame[];
+  /** Punches counted by the tracker during the recorded session. */
+  events: TrainingTraceEvent[];
 }
 
 /**
@@ -92,6 +115,37 @@ export const keypointsToFeatureFrame = (
   return frame;
 };
 
+/**
+ * Converts one pose frame into 17 normalized (x, y, confidence) triples.
+ * Unlike feature frames, low-confidence and missing keypoints are kept so the
+ * raw trace can be used to diagnose false positives and missed punches.
+ */
+export const keypointsToTraceFrame = (
+  keypoints: PoseKeypointLike[],
+  frameWidth: number,
+  frameHeight: number,
+): number[] => {
+  const frame: number[] = new Array(TRACE_FEATURES_PER_FRAME).fill(0);
+  if (frameWidth <= 0 || frameHeight <= 0) return frame;
+
+  MOVENET_KEYPOINT_NAMES.forEach((name, index) => {
+    const byName = keypoints.find((kp) => kp.name === name);
+    const keypoint =
+      byName ?? (keypoints.length === KEYPOINT_COUNT ? keypoints[index] : undefined);
+    if (!keypoint) return;
+
+    const x = Math.min(1, Math.max(0, keypoint.x / frameWidth));
+    const y = Math.min(1, Math.max(0, keypoint.y / frameHeight));
+    const score = Math.min(1, Math.max(0, keypoint.score ?? 0));
+
+    frame[index * 3] = Math.round(x * 10_000) / 10_000;
+    frame[index * 3 + 1] = Math.round(y * 10_000) / 10_000;
+    frame[index * 3 + 2] = Math.round(score * 1000) / 1000;
+  });
+
+  return frame;
+};
+
 /** Appends a frame and keeps only the most recent `maxFrames` frames. */
 export const appendFeatureFrame = (
   buffer: number[][],
@@ -120,7 +174,13 @@ export const createTrainingSample = (
 
 export const buildTrainingDataset = (
   samples: TrainingSample[],
-  options: { captureIntervalMs: number; combo?: string; exportedAt?: Date },
+  options: {
+    captureIntervalMs: number;
+    combo?: string;
+    exportedAt?: Date;
+    trace?: TrainingTraceFrame[];
+    events?: TrainingTraceEvent[];
+  },
 ): TrainingDataset => ({
   version: DATASET_VERSION,
   kind: "boxlit-keypoint-windows",
@@ -134,6 +194,12 @@ export const buildTrainingDataset = (
     label: sample.label,
     frames: sample.frames.map((frame) => [...frame]),
   })),
+  trace: (options.trace ?? []).map((frame) => ({
+    t: frame.t,
+    cue: frame.cue,
+    keypoints: [...frame.keypoints],
+  })),
+  events: (options.events ?? []).map((event) => ({ ...event })),
 });
 
 export const serializeTrainingDataset = (dataset: TrainingDataset): string =>

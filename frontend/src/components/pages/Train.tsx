@@ -16,12 +16,16 @@ import parseCombo from "../../utils/parseCombo";
 import type { PunchCategory, PunchSide } from "../../utils/punchClassifier";
 import { PunchTracker } from "../../utils/punchTracker";
 import {
+  MAX_TRACE_FRAMES,
   appendFeatureFrame,
   buildTrainingDataset,
   createTrainingSample,
   keypointsToFeatureFrame,
+  keypointsToTraceFrame,
   serializeTrainingDataset,
   type TrainingSample,
+  type TrainingTraceEvent,
+  type TrainingTraceFrame,
 } from "../../utils/trainingRecorder";
 
 // Constants
@@ -86,6 +90,7 @@ export default function Train() {
   } | null>(null);
   const [recordSession, setRecordSession] = useState(false);
   const [recordedCount, setRecordedCount] = useState(0);
+  const [hasTraceData, setHasTraceData] = useState(false);
 
   // Loading states
   const [isModelLoaded, setIsModelLoaded] = useState(false);
@@ -125,6 +130,9 @@ export default function Train() {
   const cueSerialRef = useRef(0);
   const lastRecordedCueRef = useRef(0);
   const isPausedRef = useRef(false);
+  const traceFramesRef = useRef<TrainingTraceFrame[]>([]);
+  const traceEventsRef = useRef<TrainingTraceEvent[]>([]);
+  const traceStartedAtRef = useRef<number | null>(null);
 
   const isFullyLoaded = isModelLoaded && isAudioLoaded;
 
@@ -336,11 +344,23 @@ export default function Train() {
         [category]: (punchBreakdownRef.current[category] ?? 0) + 1,
       };
 
+      // Opt-in calibration trace: record each punch the tracker counted.
+      if (recordSessionRef.current && traceStartedAtRef.current !== null) {
+        traceEventsRef.current.push({
+          t: Date.now() - traceStartedAtRef.current,
+          cue: currentPunchRef.current,
+          side,
+          id: punch.id,
+          category: punch.category,
+        });
+      }
+
       // Opt-in dataset capture: one labeled 30-frame pose window per cue.
       if (
         recordSessionRef.current &&
         trainingStateRef.current.isActive &&
         !isPausedRef.current &&
+        sequenceStartedRef.current &&
         lastRecordedCueRef.current !== cueSerialRef.current
       ) {
         const sample = createTrainingSample(
@@ -406,7 +426,8 @@ export default function Train() {
         if (
           recordSessionRef.current &&
           trainingStateRef.current.isActive &&
-          !isPausedRef.current
+          !isPausedRef.current &&
+          sequenceStartedRef.current
         ) {
           const featureFrame = keypointsToFeatureFrame(
             keypoints,
@@ -418,6 +439,23 @@ export default function Train() {
             keypointBufferRef.current,
             featureFrame,
           );
+
+          if (traceFramesRef.current.length < MAX_TRACE_FRAMES) {
+            if (traceFramesRef.current.length === 0) {
+              setHasTraceData(true);
+            }
+            traceFramesRef.current.push({
+              t: traceStartedAtRef.current !== null
+                ? Date.now() - traceStartedAtRef.current
+                : 0,
+              cue: currentPunchRef.current,
+              keypoints: keypointsToTraceFrame(
+                keypoints,
+                video.videoWidth,
+                video.videoHeight,
+              ),
+            });
+          }
         }
 
         // Draw skeleton and keypoints
@@ -627,6 +665,7 @@ export default function Train() {
       trainingStateRef.current.isActive
     ) {
       sequenceStartedRef.current = true;
+      traceStartedAtRef.current = recordSessionRef.current ? Date.now() : null;
       nextPunch();
     }
   }, [countdown, isTraining, nextPunch]);
@@ -658,6 +697,10 @@ export default function Train() {
     cueSerialRef.current = 0;
     lastRecordedCueRef.current = 0;
     isPausedRef.current = false;
+    traceFramesRef.current = [];
+    traceEventsRef.current = [];
+    traceStartedAtRef.current = null;
+    setHasTraceData(false);
     trainingStartedAtRef.current = Date.now();
     setReward(null);
     initAudioContext();
@@ -699,6 +742,7 @@ export default function Train() {
     setCurrentIndex(0);
     setRepsLeft(reps);
     punchTrackerRef.current.reset();
+    traceStartedAtRef.current = null;
     trainingStartedAtRef.current = null;
   }, [reps]);
 
@@ -728,11 +772,15 @@ export default function Train() {
 
   const exportRecording = useCallback(() => {
     const samples = recordedSamplesRef.current;
-    if (samples.length === 0) return;
+    const trace = traceFramesRef.current;
+    const events = traceEventsRef.current;
+    if (samples.length === 0 && trace.length === 0) return;
 
     const dataset = buildTrainingDataset(samples, {
       captureIntervalMs: DETECTION_INTERVAL,
       combo: comboString,
+      trace,
+      events,
     });
     const blob = new Blob([serializeTrainingDataset(dataset)], {
       type: "application/json",
@@ -751,8 +799,11 @@ export default function Train() {
 
   const clearRecording = useCallback(() => {
     recordedSamplesRef.current = [];
+    traceFramesRef.current = [];
+    traceEventsRef.current = [];
     lastRecordedCueRef.current = 0;
     setRecordedCount(0);
+    setHasTraceData(false);
   }, []);
 
   // Cleanup on unmount
@@ -889,6 +940,7 @@ export default function Train() {
                 recordSession={recordSession}
                 setRecordSession={setRecordSession}
                 recordedCount={recordedCount}
+                hasTraceData={hasTraceData}
                 exportRecording={exportRecording}
                 clearRecording={clearRecording}
               />

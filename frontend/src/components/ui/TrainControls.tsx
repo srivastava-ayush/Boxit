@@ -3,7 +3,7 @@ import { AnimatePresence, motion } from 'framer-motion'
 import { ChevronLeft, ChevronRight, Clock, Database, Download, Play, Repeat, RotateCcw, Settings, Square, Trash2 } from 'lucide-react'
 import paperTex from "../../../public/paper-texture.webp";
 
-function TrainControls({setShowSettings, showSettings, isTraining, startTraining, stopTraining, isPaused, togglePause, intervalTime, setIntervalTime, reps, setReps, setRepsLeft, recordSession, setRecordSession, recordedCount, exportRecording, clearRecording}: {
+function TrainControls({setShowSettings, showSettings, isTraining, startTraining, stopTraining, isPaused, togglePause, intervalTime, setIntervalTime, reps, setReps, setRepsLeft, recordSession, setRecordSession, recordedCount, hasTraceData, exportRecording, clearRecording}: {
   setShowSettings: React.Dispatch<React.SetStateAction<boolean>>, 
   showSettings: boolean, 
   isTraining: boolean, 
@@ -19,6 +19,7 @@ function TrainControls({setShowSettings, showSettings, isTraining, startTraining
   recordSession: boolean,
   setRecordSession: React.Dispatch<React.SetStateAction<boolean>>,
   recordedCount: number,
+  hasTraceData: boolean,
   exportRecording: () => void,
   clearRecording: () => void
 }) {
@@ -213,9 +214,10 @@ function TrainControls({setShowSettings, showSettings, isTraining, startTraining
                       <span className="block text-xs text-white/50 mt-1 leading-relaxed">
                         When enabled, each detected punch saves the last 30 frames
                         of pose keypoints (17 points × 2 coordinates) labelled with
-                        the called punch. Coordinates stay in this browser; no
-                        camera image or video is saved. Export before leaving the
-                        page.
+                        the called punch, plus a continuous keypoint trace and
+                        tracker events for calibrating punch counting. Coordinates
+                        stay in this browser; no camera image or video is saved.
+                        Export before leaving the page.
                       </span>
                     </span>
                   </label>
@@ -223,11 +225,12 @@ function TrainControls({setShowSettings, showSettings, isTraining, startTraining
                   <div className="mt-3 flex flex-wrap items-center gap-2">
                     <span className="text-xs font-mono text-white/60 bg-black/40 rounded px-2 py-1">
                       {recordedCount} sample{recordedCount === 1 ? "" : "s"}
+                      {hasTraceData ? " · trace" : ""}
                     </span>
                     <button
                       type="button"
                       onClick={exportRecording}
-                      disabled={recordedCount === 0}
+                      disabled={recordedCount === 0 && !hasTraceData}
                       className="flex items-center gap-1.5 text-xs px-3 py-1.5 rounded-lg bg-white/10 hover:bg-white/20 border border-white/20 transition-all disabled:opacity-40 disabled:cursor-not-allowed"
                     >
                       <Download className="w-3.5 h-3.5" />
@@ -236,7 +239,7 @@ function TrainControls({setShowSettings, showSettings, isTraining, startTraining
                     <button
                       type="button"
                       onClick={clearRecording}
-                      disabled={recordedCount === 0 || isTraining}
+                      disabled={(recordedCount === 0 && !hasTraceData) || isTraining}
                       className="flex items-center gap-1.5 text-xs px-3 py-1.5 rounded-lg bg-white/10 hover:bg-red-500/20 border border-white/20 transition-all disabled:opacity-40 disabled:cursor-not-allowed"
                     >
                       <Trash2 className="w-3.5 h-3.5" />
