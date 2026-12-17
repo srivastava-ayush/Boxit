@@ -32,6 +32,7 @@ export interface WorkoutSummary {
   reps: number;
   durationMs?: number;
   detectedPunches?: number;
+  punchBreakdown?: PunchBreakdown;
   xpGained: number;
   createdAt: string;
 }

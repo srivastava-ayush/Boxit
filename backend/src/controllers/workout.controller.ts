@@ -200,7 +200,7 @@ export const listWorkouts = asyncHandler(
     const workouts = await Workout.find({ user: req.user!._id })
       .sort({ createdAt: -1 })
       .limit(limit)
-      .select("combo reps durationMs detectedPunches xpGained createdAt")
+      .select("combo reps durationMs detectedPunches punchBreakdown xpGained createdAt")
       .lean();
 
     res.json({

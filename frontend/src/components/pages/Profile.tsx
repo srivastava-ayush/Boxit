@@ -6,6 +6,7 @@ import { logoutUser } from "../../services/auth";
 import {
   fetchRecentWorkouts,
   fetchWorkoutStats,
+  type PunchBreakdown,
   type WorkoutStats,
   type WorkoutSummary,
 } from "../../services/workout";
@@ -53,6 +54,20 @@ const formatSessionDate = (iso: string): string =>
     month: "short",
     day: "numeric",
   });
+
+const formatBreakdown = (breakdown: PunchBreakdown): string => {
+  const labels: Array<[keyof PunchBreakdown, string]> = [
+    ["jab", "Jab"],
+    ["cross", "Cross"],
+    ["hook", "Hook"],
+    ["uppercut", "Uppercut"],
+  ];
+
+  return labels
+    .filter(([key]) => (breakdown[key] ?? 0) > 0)
+    .map(([key, label]) => `${label} ${breakdown[key]}`)
+    .join(" · ");
+};
 
 export default function ProfilePage() {
   const user = useAuthStore((state) => state.user);
@@ -347,9 +362,17 @@ export default function ProfilePage() {
                       key={session._id}
                       className="flex items-center justify-between gap-2 text-xs px-3 py-2 rounded-lg bg-neutral-50 dark:bg-white/[0.03]"
                     >
-                      <span className="text-neutral-700 dark:text-white/70 truncate">
-                        {formatComboLabel(session.combo)}
-                      </span>
+                      <div className="min-w-0">
+                        <p className="text-neutral-700 dark:text-white/70 truncate">
+                          {formatComboLabel(session.combo)}
+                        </p>
+                        {session.punchBreakdown &&
+                          formatBreakdown(session.punchBreakdown) && (
+                            <p className="text-[10px] text-neutral-400 dark:text-neutral-500 truncate">
+                              {formatBreakdown(session.punchBreakdown)}
+                            </p>
+                          )}
+                      </div>
                       <span className="text-neutral-400 dark:text-neutral-500 whitespace-nowrap">
                         {formatSessionDate(session.createdAt)} · +{session.xpGained} XP
                       </span>

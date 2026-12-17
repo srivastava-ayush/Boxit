@@ -5,7 +5,7 @@ import { motion } from "framer-motion";
 import * as poseDetection from "@tensorflow-models/pose-detection";
 import "@tensorflow/tfjs-backend-webgl";
 import * as tf from "@tensorflow/tfjs";
-import { completeWorkout } from "../../services/workout";
+import { completeWorkout, type PunchBreakdown } from "../../services/workout";
 import { useAuthStore } from "../../stores/authStore";
 import ComboTray from "../ui/comboTray";
 import TrainHud from "../ui/TrainHud";
@@ -13,6 +13,11 @@ import TrainControls from "../ui/TrainControls";
 import punchTypes from "../../data/punchTypes";
 import punchAudioMap from "../../data/punchAudio";
 import parseCombo from "../../utils/parseCombo";
+import {
+  classifyPunch,
+  type PunchCategory,
+  type PunchSide,
+} from "../../utils/punchClassifier";
 
 // Constants
 const DETECTION_INTERVAL = 50;
@@ -101,8 +106,12 @@ export default function Train() {
   const audioContextRef = useRef<AudioContext | null>(null);
   const detectorRef = useRef<poseDetection.PoseDetector | null>(null);
   const lastPositions = useRef<LastPositions>({ left: null, right: null });
-  const cooldownRef = useRef(false);
+  const lastPunchAtRef = useRef<Record<PunchSide, number>>({
+    left: 0,
+    right: 0,
+  });
   const punchCountRef = useRef(0);
+  const punchBreakdownRef = useRef<PunchBreakdown>({});
   const trainingStartedAtRef = useRef<number | null>(null);
   const videoRef = useRef<HTMLVideoElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
@@ -275,29 +284,51 @@ export default function Train() {
     [],
   );
 
-  // Detect punches from wrist movement
+  // Detect punches from wrist movement and classify them by arm geometry
   const detectPunch = useCallback(
-    (wrist: poseDetection.Keypoint, side: "left" | "right") => {
+    (
+      keypoints: poseDetection.Keypoint[],
+      wrist: poseDetection.Keypoint,
+      side: PunchSide,
+    ) => {
       if (!wrist?.score || wrist.score <= WRIST_CONFIDENCE_THRESHOLD) return;
 
       const prev = lastPositions.current[side];
+      lastPositions.current[side] = { x: wrist.x, y: wrist.y };
 
-      if (prev) {
-        const dx = wrist.x - prev.x;
-        const dy = wrist.y - prev.y;
-        const speed = Math.sqrt(dx * dx + dy * dy);
+      if (!prev) return;
 
-        if (speed > PUNCH_SPEED_THRESHOLD && !cooldownRef.current) {
-          setPunchCount((c) => c + 1);
-          punchCountRef.current += 1;
-          cooldownRef.current = true;
-          setTimeout(() => {
-            cooldownRef.current = false;
-          }, PUNCH_COOLDOWN);
-        }
+      const dx = wrist.x - prev.x;
+      const dy = wrist.y - prev.y;
+      const speed = Math.sqrt(dx * dx + dy * dy);
+      const now = Date.now();
+
+      if (
+        speed <= PUNCH_SPEED_THRESHOLD ||
+        now - lastPunchAtRef.current[side] < PUNCH_COOLDOWN
+      ) {
+        return;
       }
 
-      lastPositions.current[side] = { x: wrist.x, y: wrist.y };
+      const punch = classifyPunch({
+        keypoints,
+        side,
+        wrist,
+        previousWrist: prev,
+        minConfidence: KEYPOINT_CONFIDENCE_THRESHOLD,
+      });
+
+      if (!punch) return;
+
+      lastPunchAtRef.current[side] = now;
+      setPunchCount((c) => c + 1);
+      punchCountRef.current += 1;
+
+      const category: PunchCategory = punch.category;
+      punchBreakdownRef.current = {
+        ...punchBreakdownRef.current,
+        [category]: (punchBreakdownRef.current[category] ?? 0) + 1,
+      };
     },
     [],
   );
@@ -355,8 +386,8 @@ export default function Train() {
         const leftWrist = keypoints.find((k) => k.name === "left_wrist");
         const rightWrist = keypoints.find((k) => k.name === "right_wrist");
 
-        if (leftWrist) detectPunch(leftWrist, "left");
-        if (rightWrist) detectPunch(rightWrist, "right");
+        if (leftWrist) detectPunch(keypoints, leftWrist, "left");
+        if (rightWrist) detectPunch(keypoints, rightWrist, "right");
       }
     } catch (error) {
       console.error("Pose detection error:", error);
@@ -431,6 +462,7 @@ export default function Train() {
 
         // Reset detection state
         lastPositions.current = { left: null, right: null };
+        lastPunchAtRef.current = { left: 0, right: 0 };
       }
     };
 
@@ -487,11 +519,17 @@ export default function Train() {
             : undefined;
           trainingStartedAtRef.current = null;
 
+          const breakdown = punchBreakdownRef.current;
+          const hasBreakdown = Object.values(breakdown).some(
+            (count) => (count ?? 0) > 0,
+          );
+
           completeWorkout({
             combo: comboString,
             reps,
             durationMs,
             detectedPunches: punchCountRef.current,
+            punchBreakdown: hasBreakdown ? { ...breakdown } : undefined,
           })
             .then((res) => {
               setReward({
@@ -558,6 +596,8 @@ export default function Train() {
 
     setPunchCount(0);
     punchCountRef.current = 0;
+    punchBreakdownRef.current = {};
+    lastPunchAtRef.current = { left: 0, right: 0 };
     trainingStartedAtRef.current = Date.now();
     setReward(null);
     initAudioContext();
@@ -592,6 +632,7 @@ export default function Train() {
     setCurrentIndex(0);
     setRepsLeft(reps);
     lastPositions.current = { left: null, right: null };
+    lastPunchAtRef.current = { left: 0, right: 0 };
     trainingStartedAtRef.current = null;
   }, [reps]);
 
