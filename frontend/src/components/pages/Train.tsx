@@ -1,5 +1,5 @@
 "use client";
-import { useState, useEffect, useRef, useCallback } from "react";
+import { useState, useEffect, useRef, useCallback, useMemo } from "react";
 import { useLocation } from "react-router";
 import { motion } from "framer-motion";
 import * as poseDetection from "@tensorflow-models/pose-detection";
@@ -79,7 +79,8 @@ export default function Train() {
   const location = useLocation();
   const comboString =
     new URLSearchParams(location.search).get("combo") || "1-2";
-  const combo = parseCombo(comboString);
+  // Memoize so callbacks depending on the combo don't change every render.
+  const combo = useMemo(() => parseCombo(comboString), [comboString]);
 
   // Training state
   const [isTraining, setIsTraining] = useState(false);
@@ -113,6 +114,7 @@ export default function Train() {
   // Refs
   const timeoutRef = useRef<NodeJS.Timeout | null>(null);
   const countdownRef = useRef<NodeJS.Timeout | null>(null);
+  const sequenceStartedRef = useRef(false);
   const trainingStateRef = useRef<TrainingState>({
     index: 0,
     remainingReps: reps,
@@ -556,7 +558,7 @@ export default function Train() {
 
     const { index, remainingReps, isActive } = trainingStateRef.current;
 
-    if (!isActive || isPaused || remainingReps <= 0) {
+    if (!isActive || isPausedRef.current || remainingReps <= 0) {
       if (remainingReps <= 0) {
         setIsTraining(false);
         trainingStateRef.current.isActive = false;
@@ -621,45 +623,54 @@ export default function Train() {
       trainingStateRef.current.index = nextIndex;
       nextPunch();
     }, intervalTime);
-  }, [combo, comboString, intervalTime, isPaused, playPunchSound, reps]);
+  }, [combo, comboString, intervalTime, playPunchSound, reps]);
 
-  // Countdown effect
+  // Countdown effect: only ticks the 3-2-1 timer while training.
   useEffect(() => {
-    if (countdown > 0) {
-      if (audioContextRef.current) {
-        playBeep(330, 200);
-      }
+    if (!isTraining || countdown <= 0) return;
 
-      countdownRef.current = setTimeout(() => {
-        setCountdown((prev) => prev - 1);
-      }, 1000);
-    } else if (
-      countdown === 0 &&
-      isTraining &&
-      trainingStateRef.current.isActive
-    ) {
-      nextPunch();
+    if (audioContextRef.current) {
+      playBeep(330, 200);
     }
 
+    const id = setTimeout(() => {
+      setCountdown((prev) => Math.max(0, prev - 1));
+    }, 1000);
+    countdownRef.current = id;
+
     return () => {
-      if (countdownRef.current) {
-        clearTimeout(countdownRef.current);
+      clearTimeout(id);
+      if (countdownRef.current === id) {
         countdownRef.current = null;
       }
     };
-  }, [countdown, isTraining, nextPunch, playBeep]);
+  }, [countdown, isTraining, playBeep]);
+
+  // Start the cue sequence exactly once when the countdown reaches zero.
+  // Keeping this separate stops re-renders (camera punches, settings, etc.)
+  // from restarting the current punch and replaying its sound.
+  useEffect(() => {
+    if (
+      isTraining &&
+      countdown === 0 &&
+      !sequenceStartedRef.current &&
+      trainingStateRef.current.isActive
+    ) {
+      sequenceStartedRef.current = true;
+      nextPunch();
+    }
+  }, [countdown, isTraining, nextPunch]);
 
   // Update training state ref when repsLeft changes
   useEffect(() => {
     trainingStateRef.current.remainingReps = repsLeft;
   }, [repsLeft]);
 
-  // Reset repsLeft when reps changes and not training
+  // Reset repsLeft only when the configured repetition count changes, so the
+  // workout-complete state (repsLeft === 0) isn't overwritten on finish.
   useEffect(() => {
-    if (!isTraining) {
-      setRepsLeft(reps);
-    }
-  }, [reps, isTraining]);
+    setRepsLeft(reps);
+  }, [reps]);
 
   // Start training
   const startTraining = useCallback(() => {
@@ -682,6 +693,7 @@ export default function Train() {
     initAudioContext();
     setRepsLeft(reps);
     setCountdown(COUNTDOWN_DURATION);
+    sequenceStartedRef.current = false;
     setIsTraining(true);
     setIsPaused(false);
     trainingStateRef.current = {
@@ -696,6 +708,7 @@ export default function Train() {
     setCountdown(0);
     setIsTraining(false);
     setIsPaused(false);
+    sequenceStartedRef.current = false;
     trainingStateRef.current.isActive = false;
 
     if (timeoutRef.current) {
