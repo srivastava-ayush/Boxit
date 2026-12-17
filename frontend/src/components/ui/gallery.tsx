@@ -48,6 +48,62 @@ function ScrollReveal({
   );
 }
 
+interface Picture {
+  src: string;
+  offset: number;
+  direction: "left" | "right" | "up";
+  classes: string;
+}
+
+function GalleryPicture({
+  picture,
+  index,
+  baseScale,
+  baseX,
+  scrollYProgress,
+}: {
+  picture: Picture;
+  index: number;
+  baseScale: MotionValue<number>;
+  baseX: MotionValue<number>;
+  scrollYProgress: MotionValue<number>;
+}) {
+  const { src, offset, direction, classes } = picture;
+
+  const localScale = useTransform(baseScale, (v) => 1 + (v - 1) * (1 + offset));
+  const localX = useTransform(baseX, (v) =>
+    direction === "left"
+      ? v * (1 + offset * 1.5)
+      : direction === "right"
+      ? -v * (1 + offset * 1.5)
+      : 0
+  );
+  const localY = useTransform(
+    scrollYProgress,
+    [0, 1],
+    [0, direction === "up" ? -150 : 0]
+  );
+
+  return (
+    <motion.div
+      style={{
+        scale: localScale,
+        x: localX,
+        y: localY,
+        zIndex: 10 - index,
+      }}
+      className="absolute inset-0 flex items-center justify-center"
+    >
+      <div className={`relative ${classes}`}>
+        <img
+          src={src}
+          className="object-cover w-full h-full rounded-3xl shadow-2xl"
+        />
+      </div>
+    </motion.div>
+  );
+}
+
 function GallerySection() {
   const galleryRef = useRef<HTMLDivElement>(null);
   const reducedMotion = useReducedMotion();
@@ -77,7 +133,7 @@ function GallerySection() {
   const baseScale = useTransform(scrollYProgress, [0, 1], [1, 2]);
   const baseX = useTransform(scrollYProgress, [0, 1], [0, -100]);
 
-  const pictures = [
+  const pictures: Picture[] = [
     {
       src: effect_img_1,
       offset: 0.6,
@@ -185,46 +241,16 @@ function GallerySection() {
         </div>
 
         {/* IMAGES (ORIGINAL BEHAVIOR) */}
-        {pictures.map(({ src, offset, direction, classes }, index) => {
-          const localScale = useTransform(
-            baseScale,
-            (v) => 1 + (v - 1) * (1 + offset)
-          );
-
-          const localX = useTransform(baseX, (v) =>
-            direction === "left"
-              ? v * (1 + offset * 1.5)
-              : direction === "right"
-              ? -v * (1 + offset * 1.5)
-              : 0
-          );
-
-          const localY = useTransform(
-            scrollYProgress,
-            [0, 1],
-            [0, direction === "up" ? -150 : 0]
-          );
-
-          return (
-            <motion.div
-              key={index}
-              style={{
-                scale: localScale,
-                x: localX,
-                y: localY,
-                zIndex: 10 - index,
-              }}
-              className="absolute inset-0 flex items-center justify-center"
-            >
-              <div className={`relative ${classes}`}>
-                <img
-                  src={src}
-                  className="object-cover w-full h-full rounded-3xl shadow-2xl"
-                />
-              </div>
-            </motion.div>
-          );
-        })}
+        {pictures.map((picture, index) => (
+          <GalleryPicture
+            key={index}
+            picture={picture}
+            index={index}
+            baseScale={baseScale}
+            baseX={baseX}
+            scrollYProgress={scrollYProgress}
+          />
+        ))}
       </motion.div>
     </motion.div>
   );

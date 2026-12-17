@@ -5,11 +5,11 @@ import { useSearchParams, Link } from "react-router";
 import { motion } from "framer-motion";
 import { verifyEmail } from "../../services/auth";
 import { useAuthStore } from "../../stores/authStore";
+import { getApiErrorMessage } from "../../utils/apiError";
 
 export default function VerifyEmail() {
   const [searchParams] = useSearchParams();
   const token = searchParams.get("token");
-  const fetchUser = useAuthStore((state) => state.fetchUser);
 
   const [status, setStatus] = useState<"loading" | "success" | "error">("loading");
   const [message, setMessage] = useState("");
@@ -36,7 +36,7 @@ export default function VerifyEmail() {
       })
       .catch((err) => {
         setStatus("error");
-        setMessage(err.response?.data?.message || "Verification failed");
+        setMessage(getApiErrorMessage(err, "Verification failed"));
       });
   }, [token]);
 

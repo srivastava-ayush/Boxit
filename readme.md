@@ -5,6 +5,66 @@ Box'Lit is an AI-powered boxing training app that watches how you punch, analyze
 Unlike typical boxing apps that only show videos or news, Box'Lit closes the feedback loop:
 You punch → the AI sees → you get coached.
 
+# Getting Started
+
+## Prerequisites
+
+- Node.js 20+ (CI runs on Node 22)
+- npm
+- MongoDB 7 (local instance or Atlas connection string)
+- A webcam for training (pose estimation runs entirely in the browser)
+
+## 1. Backend
+
+```bash
+cd backend
+npm ci
+cp .env.example .env
+```
+
+Generate a strong `JWT_SECRET` and put it in `backend/.env` (the server refuses to start with a missing, short, or placeholder secret):
+
+```bash
+node -e "console.log(require('crypto').randomBytes(32).toString('hex'))"
+```
+
+Set `MONGO_URI` to your MongoDB connection string. In development `FRONTEND_URL` and `ALLOWED_ORIGINS` default to `http://localhost:5173`. Email delivery (verification and password reset) uses Brevo; set `BREVO_API_KEY` and `SMTP_FROM` when you need those emails.
+
+```bash
+npm run dev     # http://localhost:5000 (GET /health for a quick check)
+npm run build   # typecheck + compile to dist/
+npm start       # build and run the compiled server
+npm test        # unit tests
+```
+
+## 2. Frontend
+
+```bash
+cd frontend
+npm ci
+cp .env.example .env
+npm run dev     # http://localhost:5173
+```
+
+`VITE_API_BASE_URL` in `frontend/.env` must point at the backend (default `http://localhost:5000`, no trailing slash).
+
+```bash
+npm run build   # typecheck + production build
+npm run lint
+npm test
+```
+
+## Production checklist
+
+- `NODE_ENV=production`
+- `JWT_SECRET` is at least 32 random characters
+- `MONGO_URI` points at your production database
+- `FRONTEND_URL` is the public frontend origin (used in email links)
+- `ALLOWED_ORIGINS` lists the browser origins allowed to call the API
+- `COOKIE_DOMAIN` is only needed when the frontend and API share a parent domain
+
+Auth cookies are `HttpOnly`, `SameSite=None; Secure` in production, and the API trusts one reverse-proxy hop (`trust proxy = 1`) for rate limiting.
+
 # What Box'Lit Does
 
 Box'Lit combines computer vision, audio cues, and structured drills to help you improve your boxing fundamentals through active training, not passive watching.

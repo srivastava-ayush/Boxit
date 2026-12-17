@@ -261,7 +261,7 @@ export default function Learn() {
 
   const [selectedPunch, setSelectedPunch] = useState(punchTutorials[0])
   const [activeCategory, setActiveCategory] = useState("basic")
-  const [player, setPlayer] = useState<any>(null)
+  const [player, setPlayer] = useState<YouTubePlayer | null>(null)
   const [isPlayerReady, setIsPlayerReady] = useState(false)
   const playerRef = useRef<HTMLIFrameElement>(null)
 
@@ -288,7 +288,7 @@ export default function Learn() {
 
   // Initialize the YouTube player
   const initializePlayer = () => {
-    if (!playerRef.current) return
+    if (!playerRef.current || !window.YT) return
 
     const newPlayer = new window.YT.Player(playerRef.current, {
       videoId: TUTORIAL_VIDEO_ID,
@@ -644,8 +644,24 @@ export default function Learn() {
 
 // Add YouTube IFrame API type definitions
 declare global {
+  interface YouTubePlayer {
+    seekTo(seconds: number, allowSeekAhead: boolean): void
+    playVideo(): void
+  }
+
+  interface YouTubePlayerConstructor {
+    new (
+      element: HTMLElement,
+      options: {
+        videoId: string
+        playerVars?: Record<string, number>
+        events?: { onReady?: () => void }
+      }
+    ): YouTubePlayer
+  }
+
   interface Window {
-    YT: any
+    YT?: { Player: YouTubePlayerConstructor }
     onYouTubeIframeAPIReady: (() => void) | null
   }
 }

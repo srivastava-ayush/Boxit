@@ -3,6 +3,7 @@
 import { useState } from "react";
 import { motion } from "framer-motion";
 import { registerUser, resendVerification } from "../../services/auth";
+import { getApiErrorMessage } from "../../utils/apiError";
 
 export default function Signup() {
   const [loading, setLoading] = useState(false);
@@ -29,8 +30,8 @@ export default function Signup() {
     try {
       await registerUser({ email, username, password });
       setSubmittedEmail(email);
-    } catch (err: any) {
-      setError(err.response?.data?.message || "Signup failed");
+    } catch (err) {
+      setError(getApiErrorMessage(err, "Signup failed"));
     } finally {
       setLoading(false);
     }
@@ -43,8 +44,8 @@ export default function Signup() {
     try {
       await resendVerification({ email: submittedEmail });
       setResentMsg("Verification email resent!");
-    } catch (err: any) {
-      setResentMsg(err.response?.data?.message || "Failed to resend");
+    } catch (err) {
+      setResentMsg(getApiErrorMessage(err, "Failed to resend"));
     } finally {
       setResending(false);
     }

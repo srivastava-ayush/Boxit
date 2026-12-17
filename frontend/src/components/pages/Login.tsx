@@ -4,6 +4,7 @@ import { useState } from "react";
 import { motion, AnimatePresence } from "framer-motion";
 import { loginUser } from "../../services/auth"; 
 import { useAuthStore } from "../../stores/authStore"; 
+import { getApiErrorMessage } from "../../utils/apiError";
 
 export default function Login() {
   const [loading, setLoading] = useState(false);
@@ -31,8 +32,8 @@ const res = await loginUser({username, password, email: ""});
         window.location.href = "/profile";
       }
 
-    } catch (err: any) {
-      setError(err.response?.data?.message || "Login failed");
+    } catch (err) {
+      setError(getApiErrorMessage(err, "Login failed"));
     } finally {
       
       setLoading(false);

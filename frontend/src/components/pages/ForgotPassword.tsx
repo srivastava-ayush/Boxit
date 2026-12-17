@@ -3,6 +3,7 @@
 import { useState } from "react";
 import { motion } from "framer-motion";
 import { forgotPassword } from "../../services/auth";
+import { getApiErrorMessage } from "../../utils/apiError";
 
 export default function ForgotPassword() {
   const [email, setEmail] = useState("");
@@ -18,8 +19,8 @@ export default function ForgotPassword() {
     try {
       await forgotPassword({ email });
       setSent(true);
-    } catch (err: any) {
-      setError(err.response?.data?.message || "Something went wrong");
+    } catch (err) {
+      setError(getApiErrorMessage(err, "Something went wrong"));
     } finally {
       setLoading(false);
     }

@@ -197,9 +197,14 @@ export default function Train() {
   // Initialize audio context
   const initAudioContext = useCallback(() => {
     if (!audioContextRef.current) {
-      const AudioContext =
-        window.AudioContext || (window as any).webkitAudioContext;
-      audioContextRef.current = new AudioContext();
+      const AudioContextCtor =
+        window.AudioContext ||
+        (window as typeof window & { webkitAudioContext?: typeof AudioContext })
+          .webkitAudioContext;
+
+      if (AudioContextCtor) {
+        audioContextRef.current = new AudioContextCtor();
+      }
     }
   }, []);
 
@@ -394,7 +399,7 @@ export default function Train() {
     }
 
     animationIdRef.current = requestAnimationFrame(detect);
-  }, [isTraining, drawSkeleton, detectPunch]);
+  }, [cameraEnabled, isModelLoaded, drawSkeleton, detectPunch]);
 
   // Start/stop pose detection based on training state
   useEffect(() => {
@@ -724,6 +729,14 @@ export default function Train() {
 
       {/* ── MAIN ── */}
       <main className="pt-10 pb-32 px-4 flex flex-col items-center justify-center gap-6">
+        {modelLoadError && (
+          <p
+            role="alert"
+            className="w-full max-w-4xl rounded-lg border border-red-500/40 bg-red-500/10 px-4 py-3 text-sm text-red-200"
+          >
+            {modelLoadError}
+          </p>
+        )}
         {/* HUD */}
         <div
           ref={hudContainerRef}

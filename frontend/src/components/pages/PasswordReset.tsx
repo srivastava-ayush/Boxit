@@ -4,6 +4,7 @@ import { useState } from "react";
 import { useSearchParams } from "react-router";
 import { motion } from "framer-motion";
 import { resetPassword } from "../../services/auth";
+import { getApiErrorMessage } from "../../utils/apiError";
 
 export default function PasswordReset() {
   const [searchParams] = useSearchParams();
@@ -40,8 +41,8 @@ export default function PasswordReset() {
       setTimeout(() => {
         window.location.href = "/login";
       }, 2000);
-    } catch (err: any) {
-      setError(err.response?.data?.message || "Password reset failed");
+    } catch (err) {
+      setError(getApiErrorMessage(err, "Password reset failed"));
     } finally {
       setLoading(false);
     }
