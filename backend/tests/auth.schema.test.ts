@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import {
   TOKEN_PATTERN,
   forgotPasswordSchema,
+  googleLoginSchema,
   loginSchema,
   registerSchema,
   resetPasswordSchema,
@@ -49,6 +50,16 @@ describe("auth schemas", () => {
     assert.deepEqual(result, { username: "old name!", password: "x" });
     assert.equal(loginSchema.safeParse({ username: "", password: "x" }).success, false);
     assert.equal(loginSchema.safeParse({ username: "a", password: "" }).success, false);
+  });
+
+  test("google login requires a non-empty credential", () => {
+    assert.equal(
+      googleLoginSchema.safeParse({ credential: "a".repeat(100) }).success,
+      true,
+    );
+    assert.equal(googleLoginSchema.safeParse({}).success, false);
+    assert.equal(googleLoginSchema.safeParse({ credential: "" }).success, false);
+    assert.equal(googleLoginSchema.safeParse({ credential: "short" }).success, false);
   });
 
   test("password reset and email verification require 64-char hex tokens", () => {

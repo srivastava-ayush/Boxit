@@ -75,6 +75,11 @@ export const env = {
    * (for example ".boxit.app") so the auth cookie is shared by both.
    */
   cookieDomain: optional("COOKIE_DOMAIN"),
+  /**
+   * Optional. Google OAuth Web Client ID. Leave unset to disable Google
+   * sign-in (POST /auth/google returns 503).
+   */
+  googleClientId: optional("GOOGLE_CLIENT_ID"),
   brevoApiKey: optional("BREVO_API_KEY"),
   mailFrom: optional("SMTP_FROM"),
   mailFromName: optional("SMTP_FROM_NAME") ?? "Boxlit",

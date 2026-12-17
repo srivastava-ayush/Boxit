@@ -18,6 +18,11 @@ export const loginUser = async (data: RegisterData) => {
   return res.data;
 };
 
+export const loginWithGoogle = async (credential: string) => {
+  const res = await api.post("/auth/google", { credential });
+  return res.data;
+};
+
 export const fetchMe = async () => {
   const res = await api.get("/auth/me", { withCredentials: true }); 
   console.log("Fetched user:", res.data);

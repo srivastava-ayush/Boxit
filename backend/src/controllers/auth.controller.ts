@@ -1,10 +1,13 @@
 import { Request, Response } from "express";
 import crypto from "crypto";
-import User from "../models/user.model";
+import User, { type UserDocument } from "../models/user.model";
+import { env } from "../configs/env";
 import { HttpError } from "../utils/http-error";
 import { asyncHandler } from "../utils/async-handler";
 import { generateToken } from "../utils/jwt";
 import { clearAuthCookie, setAuthCookie } from "../utils/cookies";
+import { verifyGoogleIdToken } from "../utils/google";
+import { usernameBaseFromEmail } from "../utils/username";
 import { TOKEN_PATTERN } from "../validation/auth.schema";
 import {
   sendResetEmail,
@@ -27,6 +30,68 @@ const GENERIC_EMAIL_RESPONSE = {
   success: true,
   message:
     "If that email belongs to an account that needs it, you'll receive an email shortly.",
+};
+
+const publicUser = (user: UserDocument) => ({
+  _id: user._id,
+  username: user.username,
+  email: user.email,
+  xp: user.xp,
+  level: user.level,
+  streak: user.streak,
+  achievements: user.achievements,
+});
+
+/**
+ * Shared post-authentication step for password and Google logins: updates the
+ * streak, awards daily login XP, saves, sets the auth cookie and responds.
+ */
+const completeLogin = async (
+  user: UserDocument,
+  res: Response,
+  message: string,
+): Promise<void> => {
+  const prevLastLogin = user.lastLogin;
+  user.updateStreak();
+
+  const isNewDayLogin =
+    !prevLastLogin ||
+    !user.lastLogin ||
+    prevLastLogin.getTime() !== user.lastLogin.getTime();
+
+  let streakReward: { xpGained: number; levelGained: number } | null = null;
+  if (isNewDayLogin) {
+    const levelGained = user.addXP(DAILY_STREAK_XP);
+    streakReward = { xpGained: DAILY_STREAK_XP, levelGained };
+  }
+
+  await user.save({ validateBeforeSave: false });
+
+  setAuthCookie(res, generateToken(user._id.toString()));
+
+  res.json({
+    success: true,
+    message,
+    user: publicUser(user),
+    streakReward,
+  });
+};
+
+const createUniqueUsername = async (email: string): Promise<string> => {
+  const base = usernameBaseFromEmail(email);
+
+  if (!(await User.exists({ username: base }))) return base;
+
+  for (let i = 1; i <= 999; i += 1) {
+    const suffix = String(i);
+    const candidate = `${base.slice(0, 20 - suffix.length)}${suffix}`;
+    if (!(await User.exists({ username: candidate }))) return candidate;
+  }
+
+  return `${base.slice(0, 12)}_${crypto.randomBytes(3).toString("hex")}`.slice(
+    0,
+    20,
+  );
 };
 
 // REGISTER
@@ -77,7 +142,7 @@ export const loginUser = asyncHandler(
 
     const user = await User.findOne({ username }).select("+password");
 
-    if (!user) {
+    if (!user || !user.password) {
       throw new HttpError(400, "Invalid credentials");
     }
 
@@ -93,38 +158,72 @@ export const loginUser = asyncHandler(
       );
     }
 
-    const prevLastLogin = user.lastLogin;
-    user.updateStreak();
+    await completeLogin(user, res, "Login successful ✅");
+  },
+);
 
-    const isNewDayLogin =
-      !prevLastLogin ||
-      !user.lastLogin ||
-      prevLastLogin.getTime() !== user.lastLogin.getTime();
-
-    let streakReward: { xpGained: number; levelGained: number } | null = null;
-    if (isNewDayLogin) {
-      const levelGained = user.addXP(DAILY_STREAK_XP);
-      streakReward = { xpGained: DAILY_STREAK_XP, levelGained };
+// GOOGLE OAUTH (Google Identity Services ID token)
+export const googleLogin = asyncHandler(
+  async (req: Request, res: Response): Promise<void> => {
+    if (!env.googleClientId) {
+      throw new HttpError(503, "Google sign-in is not configured");
     }
 
-    await user.save({ validateBeforeSave: false });
+    let profile;
+    try {
+      profile = await verifyGoogleIdToken(
+        req.body.credential,
+        env.googleClientId,
+      );
+    } catch (err) {
+      console.warn("[AUTH] Google token verification failed:", err);
+      throw new HttpError(401, "Google sign-in failed. Please try again.");
+    }
 
-    setAuthCookie(res, generateToken(user._id.toString()));
+    if (!profile.emailVerified) {
+      throw new HttpError(401, "Google account email is not verified");
+    }
 
-    res.json({
-      success: true,
-      message: "Login successful ✅",
-      user: {
-        _id: user._id,
-        username: user.username,
-        email: user.email,
-        xp: user.xp,
-        level: user.level,
-        streak: user.streak,
-        achievements: user.achievements,
-      },
-      streakReward,
-    });
+    let user = await User.findOne({ googleId: profile.sub });
+    let createdNewUser = false;
+
+    if (!user) {
+      user = await User.findOne({ email: profile.email });
+
+      if (user) {
+        if (user.googleId && user.googleId !== profile.sub) {
+          throw new HttpError(
+            409,
+            "This email is already linked to a different Google account",
+          );
+        }
+        user.googleId = profile.sub;
+      } else {
+        const username = await createUniqueUsername(profile.email);
+        user = new User({
+          username,
+          email: profile.email,
+          googleId: profile.sub,
+          isVerified: false,
+        });
+        createdNewUser = true;
+      }
+    }
+
+    if (!user.isVerified) {
+      user.isVerified = true;
+      user.verificationToken = undefined;
+      user.verificationTokenExpires = undefined;
+      user.addXP(VERIFICATION_XP);
+
+      if (createdNewUser) {
+        sendWelcomeEmail(user.email, user.username).catch((err) =>
+          console.error("[AUTH] Background welcome email failed:", err),
+        );
+      }
+    }
+
+    await completeLogin(user, res, "Login successful ✅");
   },
 );
 
@@ -225,9 +324,10 @@ export const forgotPassword = asyncHandler(
   async (req: Request, res: Response): Promise<void> => {
     const { email } = req.body;
 
-    const user = await User.findOne({ email });
+    const user = await User.findOne({ email }).select("+password");
 
-    if (user) {
+    // Google-only accounts have no password to reset.
+    if (user && user.password) {
       const token = newToken();
       user.resetPasswordToken = token;
       user.resetPasswordExpires = new Date(Date.now() + RESET_TOKEN_TTL_MS);

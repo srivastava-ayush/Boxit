@@ -2,8 +2,14 @@
 
 import { useState } from "react";
 import { motion } from "framer-motion";
-import { registerUser, resendVerification } from "../../services/auth";
+import {
+  loginWithGoogle,
+  registerUser,
+  resendVerification,
+} from "../../services/auth";
+import { useAuthStore } from "../../stores/authStore";
 import { getApiErrorMessage } from "../../utils/apiError";
+import GoogleSignInButton from "../ui/GoogleSignInButton";
 
 export default function Signup() {
   const [loading, setLoading] = useState(false);
@@ -15,6 +21,7 @@ export default function Signup() {
   const [submittedEmail, setSubmittedEmail] = useState<string | null>(null);
   const [resending, setResending] = useState(false);
   const [resentMsg, setResentMsg] = useState<string | null>(null);
+  const setUser = useAuthStore((state) => state.setUser);
 
   const handleSignup = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -32,6 +39,22 @@ export default function Signup() {
       setSubmittedEmail(email);
     } catch (err) {
       setError(getApiErrorMessage(err, "Signup failed"));
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const handleGoogleCredential = async (credential: string) => {
+    if (loading) return;
+    setLoading(true);
+    setError(null);
+
+    try {
+      const res = await loginWithGoogle(credential);
+      setUser(res.user);
+      window.location.href = "/profile";
+    } catch (err) {
+      setError(getApiErrorMessage(err, "Google sign-up failed"));
     } finally {
       setLoading(false);
     }
@@ -167,6 +190,14 @@ export default function Signup() {
               {loading ? "Signing up..." : "Sign Up"}
             </motion.button>
           </form>
+
+          <div className="mt-6">
+            <GoogleSignInButton
+              onCredential={handleGoogleCredential}
+              onError={setError}
+              text="signup_with"
+            />
+          </div>
 
           <p className="text-gray-300 text-sm text-center mt-6">
             Already have an account?{" "}

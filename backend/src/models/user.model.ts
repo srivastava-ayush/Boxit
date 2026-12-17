@@ -4,7 +4,8 @@ import bcrypt from "bcryptjs";
 export interface IUser extends mongoose.Document {
   username: string;
   email: string;
-  password: string;
+  password?: string;
+  googleId?: string;
   xp: number;
   level: number;
   streak: number;
@@ -43,10 +44,16 @@ const userSchema = new mongoose.Schema<IUser>({
   },
   password: {
     type: String,
-    required: true,
+    required: false,
     select: false,
     minlength: 8,
     maxlength: 100,
+  },
+  googleId: {
+    type: String,
+    unique: true,
+    sparse: true,
+    trim: true,
   },
   xp: { type: Number, default: 0 },
   level: { type: Number, default: 1 },
@@ -62,7 +69,7 @@ const userSchema = new mongoose.Schema<IUser>({
 
 
 userSchema.pre("save", async function (next) {
-  if (!this.isModified("password")) return next();
+  if (!this.isModified("password") || !this.password) return next();
   const salt = await bcrypt.genSalt(10);
   this.password = await bcrypt.hash(this.password, salt);
   next();
@@ -70,6 +77,7 @@ userSchema.pre("save", async function (next) {
 
 
 userSchema.methods.matchPassword = async function (enteredPassword: string) {
+  if (!this.password) return false;
   return await bcrypt.compare(enteredPassword, this.password);
 };
 

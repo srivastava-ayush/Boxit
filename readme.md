@@ -48,6 +48,19 @@ npm run dev     # http://localhost:5173
 
 `VITE_API_BASE_URL` in `frontend/.env` must point at the backend (default `http://localhost:5000`, no trailing slash).
 
+### Optional: Google sign-in
+
+Google OAuth uses the [Google Identity Services](https://developers.google.com/identity/gsi/web) ID-token flow (no client secret needed):
+
+1. In [Google Cloud Console](https://console.cloud.google.com/apis/credentials) create an **OAuth client ID** of type **Web application**.
+2. Add authorized JavaScript origins: `http://localhost:5173` for local development and your production frontend origin.
+3. Put the same client ID in both env files:
+   - `backend/.env`: `GOOGLE_CLIENT_ID=<your-client-id>`
+   - `frontend/.env`: `VITE_GOOGLE_CLIENT_ID=<your-client-id>`
+4. Restart the backend and Vite dev server.
+
+The Google button only appears on Login/Signup when `VITE_GOOGLE_CLIENT_ID` is set. The backend verifies the ID token signature, audience and verified email before linking or creating an account (new Google accounts get a generated username and skip email verification). Leaving `GOOGLE_CLIENT_ID` unset disables the endpoint (`POST /auth/google` returns 503).
+
 ```bash
 npm run build   # typecheck + production build
 npm run lint
@@ -72,6 +85,7 @@ Use **Export JSON** before leaving the Train page to download the session as a d
 - `FRONTEND_URL` is the public frontend origin (used in email links)
 - `ALLOWED_ORIGINS` lists the browser origins allowed to call the API
 - `COOKIE_DOMAIN` is only needed when the frontend and API share a parent domain
+- If using Google sign-in, set `GOOGLE_CLIENT_ID` on the backend and `VITE_GOOGLE_CLIENT_ID` on the frontend, and add the production frontend origin to the Google OAuth client's authorized JavaScript origins
 
 Auth cookies are `HttpOnly`, `SameSite=None; Secure` in production, and the API trusts one reverse-proxy hop (`trust proxy = 1`) for rate limiting.
 

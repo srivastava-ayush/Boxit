@@ -49,6 +49,14 @@ export const loginSchema = z.object({
     .max(100, "Password must be at most 100 characters"),
 });
 
+export const googleLoginSchema = z.object({
+  credential: z
+    .string({ required_error: "Google credential is required" })
+    .trim()
+    .min(20, "Invalid Google credential")
+    .max(4096, "Google credential is too long"),
+});
+
 export const forgotPasswordSchema = z.object({ email });
 
 export const resendVerificationSchema = z.object({ email });

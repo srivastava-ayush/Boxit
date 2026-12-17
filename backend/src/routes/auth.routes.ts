@@ -1,6 +1,7 @@
 import express from "express";
 import {
   forgotPassword,
+  googleLogin,
   loginUser,
   logoutUser,
   registerUser,
@@ -20,6 +21,7 @@ import {
 } from "../middlewares/rate-limit.middleware";
 import {
   forgotPasswordSchema,
+  googleLoginSchema,
   loginSchema,
   registerSchema,
   resendVerificationSchema,
@@ -35,6 +37,12 @@ authRouter.post(
   registerUser,
 );
 authRouter.post("/login", loginLimiter, validateBody(loginSchema), loginUser);
+authRouter.post(
+  "/google",
+  loginLimiter,
+  validateBody(googleLoginSchema),
+  googleLogin,
+);
 authRouter.get("/me", protect, returnUser);
 // Deliberately unprotected: a user with an expired token must still be able
 // to clear their auth cookie.

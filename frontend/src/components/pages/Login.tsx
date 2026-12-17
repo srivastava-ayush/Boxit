@@ -2,9 +2,10 @@
 
 import { useState } from "react";
 import { motion, AnimatePresence } from "framer-motion";
-import { loginUser } from "../../services/auth"; 
+import { loginUser, loginWithGoogle } from "../../services/auth"; 
 import { useAuthStore } from "../../stores/authStore"; 
 import { getApiErrorMessage } from "../../utils/apiError";
+import GoogleSignInButton from "../ui/GoogleSignInButton";
 
 export default function Login() {
   const [loading, setLoading] = useState(false);
@@ -14,28 +15,49 @@ export default function Login() {
   const [streakReward, setStreakReward] = useState<{ xpGained: number; levelGained?: number } | null>(null);
 
 const setUser = useAuthStore((state) => state.setUser); 
+
+  const handleAuthSuccess = (res: {
+    user: Parameters<typeof setUser>[0];
+    streakReward?: { xpGained: number; levelGained?: number } | null;
+  }) => {
+    setUser(res.user);
+
+    if (res.streakReward) {
+      setStreakReward(res.streakReward);
+      setTimeout(() => {
+        window.location.href = "/profile";
+      }, 2000);
+    } else {
+      window.location.href = "/profile";
+    }
+  };
+
   const handleLogin = async (e: React.FormEvent) => {
     e.preventDefault();
     setLoading(true);
     setError(null);
 
     try {
-const res = await loginUser({username, password, email: ""});
-      setUser(res.user); 
-
-      if (res.streakReward) {
-        setStreakReward(res.streakReward);
-        setTimeout(() => {
-          window.location.href = "/profile";
-        }, 2000);
-      } else {
-        window.location.href = "/profile";
-      }
-
+      const res = await loginUser({ username, password, email: "" });
+      handleAuthSuccess(res);
     } catch (err) {
       setError(getApiErrorMessage(err, "Login failed"));
     } finally {
-      
+      setLoading(false);
+    }
+  };
+
+  const handleGoogleCredential = async (credential: string) => {
+    if (loading) return;
+    setLoading(true);
+    setError(null);
+
+    try {
+      const res = await loginWithGoogle(credential);
+      handleAuthSuccess(res);
+    } catch (err) {
+      setError(getApiErrorMessage(err, "Google sign-in failed"));
+    } finally {
       setLoading(false);
     }
   };
@@ -96,6 +118,14 @@ const res = await loginUser({username, password, email: ""});
             {loading ? "Logging in..." : "Login"}
           </motion.button>
         </form>
+
+        <div className="mt-6">
+          <GoogleSignInButton
+            onCredential={handleGoogleCredential}
+            onError={setError}
+            text="signin_with"
+          />
+        </div>
 
         <p className="text-gray-300 text-sm text-center mt-6">
           Don't have an account?{" "}
