@@ -16,10 +16,10 @@
       "baseUrl": "./src",                 
       "paths": {                          
         "@components/*": ["components/*"],
-        "@utils/*": ["src/utils/*"]
+        "@utils/*": ["utils/*"]
       }
     },
-    "include": ["src", "vite-env.d.ts"],                   
+    "include": ["src"],                   
     "exclude": ["node_modules", "dist"]   
   }
   

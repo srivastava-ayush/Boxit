@@ -1,20 +1,100 @@
-import { useEffect } from "react";
-import { BrowserRouter as Router, Routes, Route, Link } from "react-router";
-import Select from "./components/pages/Select";
-import Train from "./components/pages/Train";
-import Home from "./components/pages/Home";
-import Learn from "./components/pages/Learn";
+import { Suspense, lazy, useEffect } from "react";
+import {
+  BrowserRouter as Router,
+  Routes,
+  Route,
+  Link,
+  Outlet,
+  useLocation,
+} from "react-router";
+import { ReactLenis } from "lenis/react";
 import Navbar from "./components/ui/Navbar";
-import Login from "./components/pages/Login";
-import Signup from "./components/pages/Signup";
-import { ReactLenis } from 'lenis/react';
-import { useAuthStore } from "./stores/authStore";
-import ProfilePage from "./components/pages/Profile";
-import Test from "./components/pages/Test";
-import PasswordReset from "./components/pages/PasswordReset";
-import ForgotPassword from "./components/pages/ForgotPassword";
-import VerifyEmail from "./components/pages/VerifyEmail";
+import PageLoader from "./components/ui/PageLoader";
+import ErrorBoundary from "./components/ErrorBoundary";
 import ProtectedRoute from "./components/ProtectedRoute";
+import Home from "./components/pages/Home";
+import { useAuthStore } from "./stores/authStore";
+
+// Route-level code splitting keeps TensorFlow.js, Three.js and the auth pages
+// out of the initial landing-page bundle.
+const Learn = lazy(() => import("./components/pages/Learn"));
+const Select = lazy(() => import("./components/pages/Select"));
+const Train = lazy(() => import("./components/pages/Train"));
+const Login = lazy(() => import("./components/pages/Login"));
+const Signup = lazy(() => import("./components/pages/Signup"));
+const ProfilePage = lazy(() => import("./components/pages/Profile"));
+const Test = lazy(() => import("./components/pages/Test"));
+const PasswordReset = lazy(() => import("./components/pages/PasswordReset"));
+const ForgotPassword = lazy(() => import("./components/pages/ForgotPassword"));
+const VerifyEmail = lazy(() => import("./components/pages/VerifyEmail"));
+
+/** Pages that share the top navigation bar. */
+function MarketingLayout() {
+  return (
+    <>
+      <Navbar />
+      <Suspense fallback={<PageLoader />}>
+        <Outlet />
+      </Suspense>
+    </>
+  );
+}
+
+function SmoothScroll() {
+  const { pathname } = useLocation();
+
+  // Lenis scroll hijacking fights the training HUD and the test page.
+  if (pathname === "/train" || pathname === "/test") return null;
+
+  return <ReactLenis root />;
+}
+
+function AppRoutes() {
+  const location = useLocation();
+
+  return (
+    <ErrorBoundary key={location.pathname}>
+      <Suspense fallback={<PageLoader />}>
+        <Routes>
+          <Route element={<MarketingLayout />}>
+            <Route path="/" element={<Home />} />
+            <Route path="/learn" element={<Learn />} />
+            <Route path="/select" element={<Select />} />
+            <Route path="/train" element={<Train />} />
+            <Route path="/login" element={<Login />} />
+            <Route path="/signup" element={<Signup />} />
+            <Route path="/reset-password" element={<PasswordReset />} />
+            <Route path="/forgot-password" element={<ForgotPassword />} />
+            <Route path="/verify-email" element={<VerifyEmail />} />
+          </Route>
+
+          <Route
+            path="/profile"
+            element={
+              <ProtectedRoute>
+                <ProfilePage />
+              </ProtectedRoute>
+            }
+          />
+
+          <Route path="/test" element={<Test />} />
+
+          <Route
+            path="*"
+            element={
+              <div className="p-6">
+                404 Not Found go to
+                <Link className="border p-4 m-4" to="/">
+                  Home
+                </Link>
+              </div>
+            }
+          />
+        </Routes>
+      </Suspense>
+    </ErrorBoundary>
+  );
+}
 
 function App() {
   const fetchUser = useAuthStore((state) => state.fetchUser);
@@ -24,32 +104,10 @@ function App() {
   }, [fetchUser]);
 
   return (
-    <>
-      <ReactLenis root />
-      <Router>
-       
-        <Routes>
-          <Route path="/" element={<><Navbar /><Home /></>} />
-          <Route path="/learn" element={<><Navbar /><Learn /> </>} />
-          <Route path="/select" element={<><Navbar /><Select /> </>} />
-          <Route path="/train" element={<><Navbar /><Train /> </>} />
-          <Route path="/login" element={ <><Navbar /><Login /> </>} />
-          <Route path="/signup" element={<><Navbar /><Signup /> </>} />
-          <Route path="/reset-password" element={<><Navbar /><PasswordReset /> </>} />
-          <Route path="/forgot-password" element={<><Navbar /><ForgotPassword /> </>} />
-          <Route path="/verify-email" element={<><Navbar /><VerifyEmail /> </>} />
-          <Route path="/profile" element={
-  <ProtectedRoute>
-    <ProfilePage />
-  </ProtectedRoute>
-}/>
-          <Route path="/test" element={<Test/>} />
-          <Route path="*" element={<div className="p-6">404 Not Found go to 
-            <Link className="border p-4 m-4" to="/">Home</Link>
-          </div>} />
-        </Routes>
-      </Router>
-    </>
+    <Router>
+      <SmoothScroll />
+      <AppRoutes />
+    </Router>
   );
 }
 
