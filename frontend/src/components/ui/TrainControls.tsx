@@ -1,9 +1,9 @@
 import React from 'react'
 import { AnimatePresence, motion } from 'framer-motion'
-import { ChevronLeft, ChevronRight, Clock, Play, Repeat, RotateCcw, Settings, Square } from 'lucide-react'
+import { ChevronLeft, ChevronRight, Clock, Database, Download, Play, Repeat, RotateCcw, Settings, Square, Trash2 } from 'lucide-react'
 import paperTex from "../../../public/paper-texture.webp";
 
-function TrainControls({setShowSettings, showSettings, isTraining, startTraining, stopTraining, isPaused, togglePause, intervalTime, setIntervalTime, reps, setReps, setRepsLeft}: {
+function TrainControls({setShowSettings, showSettings, isTraining, startTraining, stopTraining, isPaused, togglePause, intervalTime, setIntervalTime, reps, setReps, setRepsLeft, recordSession, setRecordSession, recordedCount, exportRecording, clearRecording}: {
   setShowSettings: React.Dispatch<React.SetStateAction<boolean>>, 
   showSettings: boolean, 
   isTraining: boolean, 
@@ -15,19 +15,33 @@ function TrainControls({setShowSettings, showSettings, isTraining, startTraining
   setIntervalTime: React.Dispatch<React.SetStateAction<number>>, 
   reps: number, 
   setReps: React.Dispatch<React.SetStateAction<number>>, 
-  setRepsLeft: React.Dispatch<React.SetStateAction<number>>
+  setRepsLeft: React.Dispatch<React.SetStateAction<number>>,
+  recordSession: boolean,
+  setRecordSession: React.Dispatch<React.SetStateAction<boolean>>,
+  recordedCount: number,
+  exportRecording: () => void,
+  clearRecording: () => void
 }) {
   return (
     <div className="">
       {/* Control buttons */}
       <div className="flex flex-col md:flex-row md:justify-between md:items-center gap-4 mb-6">
-        <button
-          onClick={() => setShowSettings(!showSettings)}
-          className="flex items-center gap-2 px-4 py-2 rounded-lg bg-white/10 hover:bg-white/20 border border-white/20 transition-all"
-        >
-          <Settings className="w-5 h-5 text-white" />
-          <span className="text-sm font-medium">{showSettings ? "Hide Settings" : "Show Settings"}</span>
-        </button>
+        <div className="flex items-center gap-3">
+          <button
+            onClick={() => setShowSettings(!showSettings)}
+            className="flex items-center gap-2 px-4 py-2 rounded-lg bg-white/10 hover:bg-white/20 border border-white/20 transition-all"
+          >
+            <Settings className="w-5 h-5 text-white" />
+            <span className="text-sm font-medium">{showSettings ? "Hide Settings" : "Show Settings"}</span>
+          </button>
+
+          {recordSession && (
+            <span className="flex items-center gap-2 text-xs font-medium text-red-200 bg-red-500/10 border border-red-500/30 rounded-lg px-3 py-2">
+              <span className="h-2 w-2 rounded-full bg-red-500 animate-pulse" />
+              Recording · {recordedCount}
+            </span>
+          )}
+        </div>
 
         <div className="flex w-full md:w-auto gap-2">
           {!isTraining ? (
@@ -174,6 +188,59 @@ function TrainControls({setShowSettings, showSettings, isTraining, startTraining
                       disabled={reps >= 20}
                     >
                       <ChevronRight className="w-5 h-5" />
+                    </button>
+                  </div>
+                </div>
+
+                {/* Optional local dataset recording */}
+                <div className="bg-white/10 shadow-[0_0_10px_rgba(0,0,0,0.2)] rounded-lg p-4">
+                  <label className="flex items-start gap-3 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={recordSession}
+                      onChange={(e) => setRecordSession(e.target.checked)}
+                      disabled={isTraining}
+                      className="mt-1 h-4 w-4 accent-red-500"
+                    />
+                    <span className="min-w-0">
+                      <span className="flex items-center gap-2 font-medium text-white/80">
+                        <Database className="w-5 h-5 text-white/60" />
+                        Record training data
+                        <span className="text-[10px] uppercase tracking-wider text-white/40">
+                          optional
+                        </span>
+                      </span>
+                      <span className="block text-xs text-white/50 mt-1 leading-relaxed">
+                        When enabled, each detected punch saves the last 30 frames
+                        of pose keypoints (17 points × 2 coordinates) labelled with
+                        the called punch. Coordinates stay in this browser; no
+                        camera image or video is saved. Export before leaving the
+                        page.
+                      </span>
+                    </span>
+                  </label>
+
+                  <div className="mt-3 flex flex-wrap items-center gap-2">
+                    <span className="text-xs font-mono text-white/60 bg-black/40 rounded px-2 py-1">
+                      {recordedCount} sample{recordedCount === 1 ? "" : "s"}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={exportRecording}
+                      disabled={recordedCount === 0}
+                      className="flex items-center gap-1.5 text-xs px-3 py-1.5 rounded-lg bg-white/10 hover:bg-white/20 border border-white/20 transition-all disabled:opacity-40 disabled:cursor-not-allowed"
+                    >
+                      <Download className="w-3.5 h-3.5" />
+                      Export JSON
+                    </button>
+                    <button
+                      type="button"
+                      onClick={clearRecording}
+                      disabled={recordedCount === 0 || isTraining}
+                      className="flex items-center gap-1.5 text-xs px-3 py-1.5 rounded-lg bg-white/10 hover:bg-red-500/20 border border-white/20 transition-all disabled:opacity-40 disabled:cursor-not-allowed"
+                    >
+                      <Trash2 className="w-3.5 h-3.5" />
+                      Clear
                     </button>
                   </div>
                 </div>

@@ -54,6 +54,16 @@ npm run lint
 npm test
 ```
 
+## Optional: Record labeled keypoint data
+
+The Train page has an opt-in **Record training data** checkbox in Settings (off by default). When enabled, each detected punch during a workout saves the last 30 frames of MoveNet pose keypoints as a training sample:
+
+- 17 MoveNet keypoints × 2 normalized coordinates per frame (`30 × 34` window)
+- labelled with the currently called punch (`1`–`6`)
+- stored only in browser memory — no camera image or video is uploaded or saved
+
+Use **Export JSON** before leaving the Train page to download the session as a dataset file (`windowFrames`, `keypointNames`, `featureShape`, `captureIntervalMs`, and `samples`). If the page reloads or closes without exporting, unexported samples are lost.
+
 ## Production checklist
 
 - `NODE_ENV=production`

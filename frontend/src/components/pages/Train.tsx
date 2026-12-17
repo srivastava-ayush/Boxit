@@ -18,6 +18,14 @@ import {
   type PunchCategory,
   type PunchSide,
 } from "../../utils/punchClassifier";
+import {
+  appendFeatureFrame,
+  buildTrainingDataset,
+  createTrainingSample,
+  keypointsToFeatureFrame,
+  serializeTrainingDataset,
+  type TrainingSample,
+} from "../../utils/trainingRecorder";
 
 // Constants
 const DETECTION_INTERVAL = 50;
@@ -85,6 +93,8 @@ export default function Train() {
   const [showSettings, setShowSettings] = useState(true);
   const [punchCount, setPunchCount] = useState(0);
   const [reward, setReward] = useState<{ xpGained: number; levelGained: number; isNewLevel: boolean } | null>(null);
+  const [recordSession, setRecordSession] = useState(false);
+  const [recordedCount, setRecordedCount] = useState(0);
 
   // Loading states
   const [isModelLoaded, setIsModelLoaded] = useState(false);
@@ -119,7 +129,20 @@ export default function Train() {
   const animationIdRef = useRef<number | null>(null);
   const lastDetectionTimeRef = useRef(0);
 
+  // Opt-in training-data capture refs (pose coordinates only)
+  const recordSessionRef = useRef(false);
+  const recordedSamplesRef = useRef<TrainingSample[]>([]);
+  const keypointBufferRef = useRef<number[][]>([]);
+  const currentPunchRef = useRef("");
+  const cueSerialRef = useRef(0);
+  const lastRecordedCueRef = useRef(0);
+  const isPausedRef = useRef(false);
+
   const isFullyLoaded = isModelLoaded && isAudioLoaded;
+
+  useEffect(() => {
+    recordSessionRef.current = recordSession;
+  }, [recordSession]);
 
   // Initialize TensorFlow and pose detector
   useEffect(() => {
@@ -334,6 +357,24 @@ export default function Train() {
         ...punchBreakdownRef.current,
         [category]: (punchBreakdownRef.current[category] ?? 0) + 1,
       };
+
+      // Opt-in dataset capture: one labeled 30-frame pose window per cue.
+      if (
+        recordSessionRef.current &&
+        trainingStateRef.current.isActive &&
+        !isPausedRef.current &&
+        lastRecordedCueRef.current !== cueSerialRef.current
+      ) {
+        const sample = createTrainingSample(
+          currentPunchRef.current,
+          keypointBufferRef.current,
+        );
+        if (sample) {
+          recordedSamplesRef.current.push(sample);
+          lastRecordedCueRef.current = cueSerialRef.current;
+          setRecordedCount(recordedSamplesRef.current.length);
+        }
+      }
     },
     [],
   );
@@ -383,6 +424,23 @@ export default function Train() {
 
       if (poses.length > 0) {
         const keypoints = poses[0].keypoints;
+
+        if (
+          recordSessionRef.current &&
+          trainingStateRef.current.isActive &&
+          !isPausedRef.current
+        ) {
+          const featureFrame = keypointsToFeatureFrame(
+            keypoints,
+            video.videoWidth,
+            video.videoHeight,
+            KEYPOINT_CONFIDENCE_THRESHOLD,
+          );
+          keypointBufferRef.current = appendFeatureFrame(
+            keypointBufferRef.current,
+            featureFrame,
+          );
+        }
 
         // Draw skeleton and keypoints
         drawSkeleton(keypoints, ctx);
@@ -468,6 +526,7 @@ export default function Train() {
         // Reset detection state
         lastPositions.current = { left: null, right: null };
         lastPunchAtRef.current = { left: 0, right: 0 };
+        keypointBufferRef.current = [];
       }
     };
 
@@ -497,12 +556,15 @@ export default function Train() {
         setIsTraining(false);
         trainingStateRef.current.isActive = false;
         setCurrentPunch("Workout Complete!");
+        currentPunchRef.current = "";
       }
       return;
     }
 
     const punch = combo[index];
     setCurrentPunch(punch);
+    currentPunchRef.current = punch;
+    cueSerialRef.current += 1;
     setCurrentIndex(index);
     playPunchSound(punch);
 
@@ -518,6 +580,7 @@ export default function Train() {
           setIsTraining(false);
           trainingStateRef.current.isActive = false;
           setCurrentPunch("Workout Complete!");
+          currentPunchRef.current = "";
 
           const durationMs = trainingStartedAtRef.current
             ? Date.now() - trainingStartedAtRef.current
@@ -603,6 +666,11 @@ export default function Train() {
     punchCountRef.current = 0;
     punchBreakdownRef.current = {};
     lastPunchAtRef.current = { left: 0, right: 0 };
+    keypointBufferRef.current = [];
+    currentPunchRef.current = "";
+    cueSerialRef.current = 0;
+    lastRecordedCueRef.current = 0;
+    isPausedRef.current = false;
     trainingStartedAtRef.current = Date.now();
     setReward(null);
     initAudioContext();
@@ -634,6 +702,11 @@ export default function Train() {
     }
 
     setCurrentPunch("");
+    currentPunchRef.current = "";
+    cueSerialRef.current = 0;
+    lastRecordedCueRef.current = 0;
+    isPausedRef.current = false;
+    keypointBufferRef.current = [];
     setCurrentIndex(0);
     setRepsLeft(reps);
     lastPositions.current = { left: null, right: null };
@@ -652,8 +725,10 @@ export default function Train() {
   const togglePause = useCallback(() => {
     const newPausedState = !isPaused;
     setIsPaused(newPausedState);
+    isPausedRef.current = newPausedState;
 
     if (newPausedState) {
+      keypointBufferRef.current = [];
       if (timeoutRef.current) {
         clearTimeout(timeoutRef.current);
         timeoutRef.current = null;
@@ -662,6 +737,35 @@ export default function Train() {
       nextPunch();
     }
   }, [isPaused, nextPunch]);
+
+  const exportRecording = useCallback(() => {
+    const samples = recordedSamplesRef.current;
+    if (samples.length === 0) return;
+
+    const dataset = buildTrainingDataset(samples, {
+      captureIntervalMs: DETECTION_INTERVAL,
+      combo: comboString,
+    });
+    const blob = new Blob([serializeTrainingDataset(dataset)], {
+      type: "application/json",
+    });
+    const url = URL.createObjectURL(blob);
+    const anchor = document.createElement("a");
+    const stamp = new Date().toISOString().replace(/[:.]/g, "-");
+
+    anchor.href = url;
+    anchor.download = `boxlit-keypoints-${stamp}.json`;
+    document.body.appendChild(anchor);
+    anchor.click();
+    anchor.remove();
+    URL.revokeObjectURL(url);
+  }, [comboString]);
+
+  const clearRecording = useCallback(() => {
+    recordedSamplesRef.current = [];
+    lastRecordedCueRef.current = 0;
+    setRecordedCount(0);
+  }, []);
 
   // Cleanup on unmount
   useEffect(() => {
@@ -794,6 +898,11 @@ export default function Train() {
                 reps={reps}
                 setReps={setReps}
                 setRepsLeft={setRepsLeft}
+                recordSession={recordSession}
+                setRecordSession={setRecordSession}
+                recordedCount={recordedCount}
+                exportRecording={exportRecording}
+                clearRecording={clearRecording}
               />
        
           </div>
