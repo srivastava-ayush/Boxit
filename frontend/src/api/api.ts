@@ -1,10 +1,13 @@
 import axios from "axios";
 
-const baseURL = import.meta.env.VITE_API_BASE_URL;
+const configuredBaseURL = import.meta.env.VITE_API_BASE_URL;
+const baseURL = configuredBaseURL || (import.meta.env.DEV ? "http://localhost:5000" : undefined);
 
-if (!baseURL) {
-  console.error(
-    "[api] VITE_API_BASE_URL is not set. Copy frontend/.env.example to frontend/.env and restart the dev server.",
+if (!configuredBaseURL) {
+  console.warn(
+    import.meta.env.DEV
+      ? "[api] VITE_API_BASE_URL is not set; falling back to http://localhost:5000. Copy frontend/.env.example to frontend/.env."
+      : "[api] VITE_API_BASE_URL is not set. Requests will use the current origin.",
   );
 }
 
