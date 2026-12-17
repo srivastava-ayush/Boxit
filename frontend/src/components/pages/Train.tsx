@@ -5,7 +5,7 @@ import { motion } from "framer-motion";
 import * as poseDetection from "@tensorflow-models/pose-detection";
 import "@tensorflow/tfjs-backend-webgl";
 import * as tf from "@tensorflow/tfjs";
-import { completeWorkout, type PunchBreakdown } from "../../services/workout";
+import { completeWorkout, type PunchBreakdown, type WorkoutScoring } from "../../services/workout";
 import { useAuthStore } from "../../stores/authStore";
 import ComboTray from "../ui/comboTray";
 import TrainHud from "../ui/TrainHud";
@@ -92,7 +92,12 @@ export default function Train() {
   const [countdown, setCountdown] = useState(0);
   const [showSettings, setShowSettings] = useState(true);
   const [punchCount, setPunchCount] = useState(0);
-  const [reward, setReward] = useState<{ xpGained: number; levelGained: number; isNewLevel: boolean } | null>(null);
+  const [reward, setReward] = useState<{
+    xpGained: number;
+    levelGained: number;
+    isNewLevel: boolean;
+    scoring?: WorkoutScoring;
+  } | null>(null);
   const [recordSession, setRecordSession] = useState(false);
   const [recordedCount, setRecordedCount] = useState(0);
 
@@ -604,6 +609,7 @@ export default function Train() {
                 xpGained: res.xpGained,
                 levelGained: res.levelGained,
                 isNewLevel: res.isNewLevel,
+                scoring: res.scoring,
               });
               useAuthStore.getState().fetchUser();
             })

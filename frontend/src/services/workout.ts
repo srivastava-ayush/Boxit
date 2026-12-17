@@ -15,6 +15,14 @@ export interface CompleteWorkoutPayload {
   punchBreakdown?: PunchBreakdown;
 }
 
+export interface WorkoutScoring {
+  baseXp: number;
+  punchXp: number;
+  creditedPunches: number;
+  detectedPunches: number;
+  expectedPunches: number;
+}
+
 export interface CompleteWorkoutResponse {
   success: boolean;
   message: string;
@@ -24,6 +32,7 @@ export interface CompleteWorkoutResponse {
   level: number;
   levelGained: number;
   isNewLevel: boolean;
+  scoring?: WorkoutScoring;
 }
 
 export interface WorkoutSummary {

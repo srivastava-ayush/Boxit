@@ -35,7 +35,18 @@ interface TrainHudProps {
   isAudioLoaded: boolean;
   toggleFullscreen: () => void;
   isFullscreen: boolean;
-  reward?: { xpGained: number; levelGained: number , isNewLevel: boolean} | null;
+  reward?: {
+    xpGained: number;
+    levelGained: number;
+    isNewLevel: boolean;
+    scoring?: {
+      baseXp: number;
+      punchXp: number;
+      creditedPunches: number;
+      detectedPunches: number;
+      expectedPunches: number;
+    };
+  } | null;
 }
 
 function TrainHud({
@@ -371,6 +382,20 @@ function TrainHud({
                 <div className="absolute inset-0 bg-gradient-to-r from-transparent via-white/[0.03] to-transparent -skew-x-12 animate-shimmer" />
               </div>
             </motion.div>
+
+            {/* Scoring breakdown */}
+            {reward.scoring && (
+              <motion.p
+                initial={{ opacity: 0 }}
+                animate={{ opacity: 1 }}
+                transition={{ delay: 0.25 }}
+                className="text-[10px] uppercase tracking-[0.14em] text-gray-400 bg-black/50 rounded px-2 py-1"
+              >
+                {reward.scoring.punchXp > 0
+                  ? `${reward.scoring.creditedPunches} tracked punches · +${reward.scoring.punchXp} XP bonus`
+                  : "No tracked punches · base XP only"}
+              </motion.p>
+            )}
 
             {/* Level Badge */}
             {reward.isNewLevel && ( <motion.div

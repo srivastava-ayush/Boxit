@@ -5,12 +5,12 @@ import { asyncHandler } from "../utils/async-handler";
 import { HttpError } from "../utils/http-error";
 import { getStatsRange } from "../utils/date-range";
 import { parseQuery } from "../utils/parse-query";
+import { calculateWorkoutScore } from "../utils/scoring";
 import {
   workoutHistoryQuerySchema,
   workoutStatsQuerySchema,
 } from "../validation/workout.schema";
 
-const XP_PER_REP = 2;
 const MAX_DAYS = 90;
 
 interface TotalsRow {
@@ -54,7 +54,8 @@ export const createWorkout = asyncHandler(
     }
 
     const levelBefore = user.level;
-    const xpGained = reps * XP_PER_REP;
+    const score = calculateWorkoutScore({ combo, reps, detectedPunches });
+    const { xpGained } = score;
 
     user.addXP(xpGained);
 
@@ -90,6 +91,13 @@ export const createWorkout = asyncHandler(
       level: user.level,
       levelGained,
       isNewLevel,
+      scoring: {
+        baseXp: score.baseXp,
+        punchXp: score.punchXp,
+        creditedPunches: score.creditedPunches,
+        detectedPunches: score.detectedPunches,
+        expectedPunches: score.expectedPunches,
+      },
     });
   },
 );
